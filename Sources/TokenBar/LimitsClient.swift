@@ -116,7 +116,9 @@ enum LimitsClient {
             ],
             loader: AntigravityFallback.chips,
             log: "antigravity",
-            bypassCache: bypassFallbackCache
+            bypassCache: bypassFallbackCache,
+            // TokenTracker reports this provider unavailable while the CLI holds the login.
+            evenWhenSwitchOff: true
         )
         if chips.isEmpty, let trackerError {
             throw trackerError

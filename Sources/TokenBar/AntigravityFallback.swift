@@ -57,6 +57,8 @@ enum AntigravityFallback {
         var accessToken: String
         var refreshToken: String?
         var expiresAt: Date?
+        /// The CLI stores this login in the keychain. The old file is the fallback.
+        var keychain = false
 
         var expiresSoon: Bool {
             guard let expiresAt else { return false }
@@ -64,11 +66,44 @@ enum AntigravityFallback {
         }
     }
 
+    private static let legacyTokenPath = ".gemini/jetski-standalone-oauth-token"
+    /// `agy` writes the login here. The password is `go-keyring-base64:` plus the JSON.
+    private static let keychainService = "gemini"
+    private static let keychainAccount = "antigravity"
+    private static let keychainPrefix = "go-keyring-base64:"
+
     private static func loadSession() -> Session? {
+        if let file = loadFileSession() { return file }
+        return loadKeychainSession()
+    }
+
+    private static func loadFileSession() -> Session? {
         let path = FileManager.default.homeDirectoryForCurrentUser
-            .appendingPathComponent(".gemini/jetski-standalone-oauth-token")
+            .appendingPathComponent(legacyTokenPath)
         guard let data = try? Data(contentsOf: path),
-              let file = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let session = session(from: data, path: path, keychain: false)
+        else { return nil }
+        return session
+    }
+
+    private static func loadKeychainSession() -> Session? {
+        let result = runSecurity(["find-generic-password", "-s", keychainService, "-a", keychainAccount, "-w"])
+        guard result.status == 0 else { return nil }
+        var text = String(data: result.output, encoding: .utf8) ?? ""
+        if text.hasSuffix("\n") { text.removeLast() }
+        guard text.hasPrefix(keychainPrefix),
+              let data = Data(base64Encoded: String(text.dropFirst(keychainPrefix.count))),
+              let session = session(
+                from: data,
+                path: FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(legacyTokenPath),
+                keychain: true
+              )
+        else { return nil }
+        return session
+    }
+
+    private static func session(from data: Data, path: URL, keychain: Bool) -> Session? {
+        guard let file = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let token = file["token"] as? [String: Any],
               let access = (token["access_token"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
               !access.isEmpty
@@ -79,7 +114,8 @@ enum AntigravityFallback {
             path: path,
             accessToken: access,
             refreshToken: (refresh?.isEmpty == false) ? refresh : nil,
-            expiresAt: parseISO(token["expiry"] as? String)
+            expiresAt: parseISO(token["expiry"] as? String),
+            keychain: keychain
         )
     }
 
@@ -177,6 +213,10 @@ enum AntigravityFallback {
     }
 
     private static func persist(_ session: Session) {
+        if session.keychain {
+            persistKeychain(session)
+            return
+        }
         guard let data = try? JSONSerialization.data(withJSONObject: session.file, options: [.prettyPrinted, .sortedKeys]) else { return }
         let tmp = session.path.appendingPathExtension("tmp")
         do {
@@ -187,6 +227,39 @@ enum AntigravityFallback {
             try? FileManager.default.removeItem(at: tmp)
             Log.line("antigravity fallback: could not save refreshed login")
         }
+    }
+
+    private static func persistKeychain(_ session: Session) {
+        guard let data = try? JSONSerialization.data(withJSONObject: session.file) else { return }
+        let password = keychainPrefix + data.base64EncodedString()
+        let saved = runSecurity([
+            "add-generic-password", "-U",
+            "-s", keychainService,
+            "-a", keychainAccount,
+            "-w", password,
+        ]).status == 0
+        if !saved {
+            Log.line("antigravity fallback: could not save refreshed login")
+        }
+    }
+
+    /// `security` is already allowed to read this item for the signed-in user.
+    /// TokenBar's own signature changes on every install, so a direct keychain call waits on a dialog.
+    private static func runSecurity(_ arguments: [String]) -> (status: Int32, output: Data) {
+        let process = Process()
+        process.executableURL = URL(fileURLWithPath: "/usr/bin/security")
+        process.arguments = arguments
+        let out = Pipe()
+        let err = Pipe()
+        process.standardOutput = out
+        process.standardError = err
+        do {
+            try process.run()
+            process.waitUntilExit()
+        } catch {
+            return (-1, Data())
+        }
+        return (process.terminationStatus, out.fileHandleForReading.readDataToEndOfFile())
     }
 
     private static func post(_ url: URL, bearer: String, body: [String: Any]) async throws -> [String: Any] {
