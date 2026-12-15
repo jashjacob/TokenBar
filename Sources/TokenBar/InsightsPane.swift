@@ -92,7 +92,6 @@ final class InsightsSettingsPane: NSViewController {
             hidden.insert(id)
         }
         ChipPreferences.insightHiddenIDs = hidden
-        cards = []
         reload()
     }
 
@@ -203,13 +202,15 @@ final class InsightsSettingsPane: NSViewController {
             timeline.widthAnchor.constraint(equalTo: graphs.widthAnchor).isActive = true
 
             let chip = chips.first { $0.id == item.id }
-            let label = stored[item.id]?.label ?? item.label
+            let series = stored[item.id]
+            let label = series?.label ?? item.label
+            let hasClock = series?.points.contains { $0.r != nil } ?? false
             let isSession = chip?.windowTag == "5h" || label.hasSuffix("5h")
             var windows: UsageGraphView?
-            if isSession {
+            if isSession && hasClock {
                 let caption = NSTextField(wrappingLabelWithString: spanIsDay
                     ? "5h windows in the last day, from the start. Each window has its own color. The newest is the strong line."
-                    : "Each 5h window, from the start. Each window has its own color. The newest is the strong line.")
+                    : "The latest 5h windows, from the start. Each window has its own color. The newest is the strong line.")
                 caption.font = .systemFont(ofSize: 12, weight: .medium)
                 caption.textColor = .secondaryLabelColor
                 caption.preferredMaxLayoutWidth = 640

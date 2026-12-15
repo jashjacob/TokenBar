@@ -13,6 +13,8 @@ enum PaceBanner {
     static let urgentGap: TimeInterval = 60
     /// Codex 5h slides its reset by a minute or two. That is the same window.
     static let sameWindow: TimeInterval = 120
+    /// How far that stamp may walk between polls before it counts as a new window.
+    static let slide: TimeInterval = 15 * 60
 
     /// Matches the estimate the sentence will actually say.
     enum Band: Int {
@@ -92,11 +94,24 @@ enum PaceBanner {
             lastAt = now
             chips = chips.filter { $0.value.resetAt.timeIntervalSince(now) > -86_400 }
         }
+
+        /// Walk a stored stamp forward when the live reset only slid.
+        /// The quiet stretch then still sees one window, instead of speaking again.
+        mutating func follow(_ resets: [String: Date]) -> Bool {
+            var moved = false
+            for (id, live) in resets {
+                guard var record = chips[id], PaceBanner.slid(record.resetAt, live) else { continue }
+                record.resetAt = live
+                chips[id] = record
+                moved = true
+            }
+            return moved
+        }
     }
 
     static func sentence(label: String, percent: Double, eta: TimeInterval) -> String {
         let shown = Countdown.eta(eta)
-        let used = Int(percent.rounded())
+        let used = Chip.shownPercent(percent)
         switch Band(eta: eta) {
         case .days, .hours:
             return "\(label) may run out early. At the current pace, usage may run out in \(shown) (\(used)% used)."
@@ -109,6 +124,12 @@ enum PaceBanner {
 
     static func same(_ a: Date, _ b: Date) -> Bool {
         abs(a.timeIntervalSince(b)) < sameWindow
+    }
+
+    /// A rolling 5h stamp creeps forward. A real reset jumps by hours.
+    static func slid(_ stored: Date, _ live: Date) -> Bool {
+        let delta = live.timeIntervalSince(stored)
+        return delta != 0 && delta > -sameWindow && delta < slide
     }
 
     /// Escalating under an hour can speak after a minute. Anything else waits out the full gap.

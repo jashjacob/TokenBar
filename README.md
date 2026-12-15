@@ -28,7 +28,7 @@ A MacBook with a Touch Bar, on macOS 13 or later.
 2. A small face shows in the menu bar. The quotas are on the Touch Bar.
 3. Click the face for the menu. A checkmark puts that chip on the bar. Uncheck it to take the chip off.
 
-The strip steps aside when you move to another app. **Pin Touch Bar**, in the menu, keeps it up.
+**Pin Touch Bar** is on. The strip stays up when you switch apps. It steps aside while a menu is open, then comes back.
 
 <p align="center">
   <img src="docs/macbook.jpg" alt="TokenBar on a MacBook Pro, above the number keys" width="920">
@@ -76,7 +76,7 @@ A tap opens that tool on the Mac. Today opens TokenTracker. Sliding a finger onl
 The face in the menu bar is the control for the strip.
 
 - Each chip has a checkmark. Checked means it is on the bar. **Show All** and **Hide All** sit under the list.
-- **Pin Touch Bar** keeps the strip up.
+- **Pin Touch Bar** is on unless you turn it off. It puts the strip back after you switch apps.
 - **Refresh** asks TokenTracker again.
 - **Open TokenTracker Limits** opens TokenTracker.
 - **Insights…** draws those chips over the last day, or the last week.

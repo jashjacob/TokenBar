@@ -31,8 +31,14 @@ enum AntigravityFallback {
             do {
                 session = try await refresh(session)
             } catch {
-                Log.line("antigravity fallback: \(LimitsError.describe(error, host: "Antigravity"))")
-                return []
+                // The access token can still answer for the last minute. A failed
+                // refresh, including a client the app binary did not yield, is not
+                // a reason to drop the chips while that token is in the future.
+                let stillValid = (session.expiresAt?.timeIntervalSinceNow ?? 0) > 0
+                Log.line(stillValid
+                    ? "antigravity fallback: refresh failed, using the current login"
+                    : "antigravity fallback: \(LimitsError.describe(error, host: "Antigravity"))")
+                if !stillValid { return [] }
             }
         }
         do {
@@ -73,8 +79,10 @@ enum AntigravityFallback {
     private static let keychainPrefix = "go-keyring-base64:"
 
     private static func loadSession() -> Session? {
-        if let file = loadFileSession() { return file }
-        return loadKeychainSession()
+        // The CLI login is the one `agy` keeps current. The old file is only
+        // there for a session that never moved into the keychain.
+        if let keychain = loadKeychainSession() { return keychain }
+        return loadFileSession()
     }
 
     private static func loadFileSession() -> Session? {
@@ -153,7 +161,7 @@ enum AntigravityFallback {
         let preferred = jwtString(session.file["id_token"] as? String, "aud")
         let pairs = await oauthPairs(preferredID: preferred)
         guard !pairs.isEmpty else {
-            Log.line("antigravity fallback: Antigravity.app is not installed, so the login cannot be refreshed")
+            Log.line("antigravity fallback: the login client could not be read, so the login cannot be refreshed")
             throw LimitsError.badPayload
         }
         var lastError: Error = LimitsError.badPayload
@@ -346,7 +354,12 @@ enum AntigravityFallback {
     private static func languageServerData() -> Data? {
         let url = URL(fileURLWithPath: "/Applications/Antigravity.app/Contents/Resources/bin/language_server")
         guard FileManager.default.fileExists(atPath: url.path) else { return nil }
-        return try? Data(contentsOf: url, options: .mappedIfSafe)
+        do {
+            return try Data(contentsOf: url, options: .mappedIfSafe)
+        } catch {
+            Log.line("antigravity fallback: could not read the app login client")
+            return nil
+        }
     }
 
     private static func secretCandidates(in data: Data) -> [String] {

@@ -55,10 +55,10 @@ enum ResetDetector {
     }
 
     static func sentence(label: String, oldPercent: Double, newPercent: Double, kind: Kind) -> String {
-        let now = Int(newPercent.rounded())
+        let now = Chip.shownPercent(newPercent)
         switch kind {
         case .restored:
-            let was = Int(oldPercent.rounded())
+            let was = Chip.shownPercent(oldPercent)
             return "\(label) was \(was)%. Now it's \(now)%."
         case .refilled:
             return "\(label) reset. Now it's \(now)%."

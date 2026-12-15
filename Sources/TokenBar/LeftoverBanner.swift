@@ -84,6 +84,21 @@ enum LeftoverBanner {
             spoken = spoken.filter { $0.value.timeIntervalSince(now) > -86_400 }
             closeSpoken = closeSpoken.filter { $0.value.timeIntervalSince(now) > -86_400 }
         }
+
+        /// Keep the spoken reset on the sliding stamp, so the same window is not said twice.
+        mutating func follow(_ resets: [String: Date]) -> Bool {
+            var moved = false
+            func walk(_ map: inout [String: Date]) {
+                for (id, live) in resets {
+                    guard let said = map[id], PaceBanner.slid(said, live) else { continue }
+                    map[id] = live
+                    moved = true
+                }
+            }
+            walk(&spoken)
+            walk(&closeSpoken)
+            return moved
+        }
     }
 
     /// Five-hour chips come back the same afternoon, so they never qualify.
@@ -123,7 +138,7 @@ enum LeftoverBanner {
     ) -> Bool {
         guard remaining > floor, let resetAt else { return false }
         let used = min(max(percent, 0), 100)
-        guard Int((100 - used).rounded()) >= 1 else { return false }
+        guard 100 - Chip.shownPercent(used) >= 1 else { return false }
         let points = samples ?? (UsageLog.stored()[grokBotID]?.points ?? [])
         let nowT = now.timeIntervalSince1970
         let resetT = resetAt.timeIntervalSince1970
@@ -146,11 +161,11 @@ enum LeftoverBanner {
         }
         let projected = used + ((used - oldest.p) / span) * remaining
         let landed = min(max(projected, 0), 100)
-        return Int((100 - landed).rounded()) >= 1
+        return 100 - Chip.shownPercent(landed) >= 1
     }
 
     static func sentence(id: String, label: String, windowTag: String?, percent: Double, remaining: TimeInterval) -> String {
-        let unused = Int((100 - min(max(percent, 0), 100)).rounded())
+        let unused = 100 - Chip.shownPercent(min(max(percent, 0), 100))
         let clock = time(remaining)
         let rawUnused = 100 - min(max(percent, 0), 100)
         let week = windowTag == "7d" || windowTag == "wk" || id == grokBotID

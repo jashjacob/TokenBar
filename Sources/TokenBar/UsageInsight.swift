@@ -71,7 +71,7 @@ enum UsageInsight {
     }
 
     private static func weekSentence(_ chip: Chip, now: Date) -> String {
-        let used = Int(chip.percent.rounded())
+        let used = Chip.shownPercent(chip.percent)
         guard let reset = chip.resetAt else {
             return "\(chip.label) is at \(used)%."
         }

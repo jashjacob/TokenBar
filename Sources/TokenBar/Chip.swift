@@ -89,6 +89,8 @@ struct Chip: Equatable, Identifiable {
         guard let windowSeconds, windowSeconds > 0, let remaining, remaining > 0 else { return nil }
         let used = min(max(percent, 0), 100) / 100
         guard used >= 0.20 else { return nil }
+        // 99.5% prints as 100% and stacks the full card. There is nothing left to pace.
+        guard Chip.shownPercent(percent) < 100 else { return nil }
         let elapsed = (windowSeconds - remaining) / windowSeconds
         guard elapsed > 0.02, elapsed.isFinite, used > elapsed + 0.03 else { return nil }
         let rate = used / (windowSeconds * elapsed)
@@ -168,7 +170,12 @@ struct Chip: Equatable, Identifiable {
 
     /// Any window at 100%. The bar and the percent are redundant, so the card stacks.
     var showsStackedFull: Bool {
-        Int(percent.rounded()) >= 100
+        Chip.shownPercent(percent) >= 100
+    }
+
+    /// The integer `%.0f` prints. Half goes to even, so 60.5% is "60%" and 84.5% is "84%".
+    static func shownPercent(_ percent: Double) -> Int {
+        Int(percent.rounded(.toNearestOrEven))
     }
 
     /// Used when the strip is crowded (`CmdCode` → `CC`, `OpenCode` → `OC`).
@@ -182,13 +189,13 @@ struct Chip: Equatable, Identifiable {
 
     var countdownText: String {
         if let remaining { return Countdown.format(remaining) }
-        return "\(Int(percent.rounded()))%"
+        return "\(Chip.shownPercent(percent))%"
     }
 
     /// Single unit (`5h`, `3d`) when the chip is too narrow for `4h59m`.
     var compactCountdownText: String {
         if let remaining { return Countdown.compact(remaining) }
-        return "\(Int(percent.rounded()))%"
+        return "\(Chip.shownPercent(percent))%"
     }
 
     var touchTitle: String {
@@ -262,9 +269,11 @@ enum Countdown {
 }
 
 enum ChipColor {
+    /// The same rounding the percent label uses, so 59.6% is amber "60%".
     static func band(_ percent: Double) -> String {
-        if percent >= 85 { return "red" }
-        if percent >= 60 { return "amber" }
+        let shown = Chip.shownPercent(percent)
+        if shown >= 85 { return "red" }
+        if shown >= 60 { return "amber" }
         return "green"
     }
 }

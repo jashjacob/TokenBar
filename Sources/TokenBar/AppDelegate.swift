@@ -47,6 +47,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         pollTimer?.invalidate()
         tickTimer?.invalidate()
         touchBar.stop()
+        UsageLog.flush()
         Log.line("TokenBar stopping")
     }
 

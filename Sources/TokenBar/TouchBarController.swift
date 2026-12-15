@@ -128,12 +128,13 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
         let showTokens = !offline && today != nil && ChipPreferences.isVisible(ChipPreferences.todayTokensID)
         let showCost = !offline && today != nil && ChipPreferences.isVisible(ChipPreferences.todayCostID)
         let resetIDs = offline ? [] : detectResets(in: chips, onStrip: onStrip)
-        let paceIDs = offline ? [] : detectPaceFlashes(in: visible, skipping: Set(resetIDs))
+        // One sentence. A reset owns the poll, then pace, then a leftover or a renewal.
+        let paceIDs = offline || !resetIDs.isEmpty ? [] : detectPaceFlashes(in: visible, skipping: Set(resetIDs))
         let skipping = Set(resetIDs)
-        let leftoverIDs = offline || !paceIDs.isEmpty
+        let leftoverIDs = offline || !resetIDs.isEmpty || !paceIDs.isEmpty
             ? []
             : detectLeftovers(in: visible, skipping: skipping)
-        let renewalIDs = offline || !paceIDs.isEmpty || !leftoverIDs.isEmpty
+        let renewalIDs = offline || !resetIDs.isEmpty || !paceIDs.isEmpty || !leftoverIDs.isEmpty
             ? []
             : detectRenewal(in: visible, skipping: skipping)
         self.chips = visible
@@ -153,8 +154,7 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
                 self.celebrate(resetIDs, haptic: !speaking)
                 if speaking { self.flashReset() }
             }
-        }
-        if !paceIDs.isEmpty {
+        } else if !paceIDs.isEmpty {
             if isPinned, stripView == nil { presentExpanded() }
             DispatchQueue.main.async { [weak self] in
                 self?.flashPace(paceIDs)
@@ -416,7 +416,7 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
             guard Date().timeIntervalSince(last) > 60 else { continue }
             // An unused window resetting does not flash. It was already free.
             guard let kind = ResetDetector.noticeKind(old: old, new: chip),
-                  Int(old.percent.rounded()) > 0 else { continue }
+                  Chip.shownPercent(old.percent) > 0 else { continue }
             lastCelebratedAt[chip.id] = Date()
             fired.append(chip.id)
             let drop = old.percent - chip.percent
@@ -516,6 +516,9 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
     private func detectPaceFlashes(in chips: [Chip], skipping: Set<String>) -> [String] {
         loadPaceHistory()
         loadLeftoverHistory()
+        if paceHistory.follow(resetStamps(chips)) {
+            savePaceHistory()
+        }
         if pacePending || leftoverPending { return [] }
         let choices: [PaceBanner.Choice] = chips.compactMap { chip in
             guard !skipping.contains(chip.id) else { return nil }
@@ -631,6 +634,9 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
     /// GrokBot counts as a week even though its label has no window tag.
     private func detectLeftovers(in chips: [Chip], skipping: Set<String>) -> [String] {
         loadLeftoverHistory()
+        if leftoverHistory.follow(resetStamps(chips)) {
+            saveLeftoverHistory()
+        }
         if pacePending || leftoverPending { return [] }
         let choices: [LeftoverBanner.Choice] = chips.compactMap { chip in
             guard !skipping.contains(chip.id), let remaining = chip.remaining, let reset = chip.resetAt else { return nil }
@@ -656,6 +662,9 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
     private func detectRenewal(in chips: [Chip], skipping: Set<String>) -> [String] {
         loadPaceHistory()
         loadLeftoverHistory()
+        if leftoverHistory.follow(resetStamps(chips)) {
+            saveLeftoverHistory()
+        }
         if pacePending || leftoverPending { return [] }
         let ranked = chips.compactMap { chip -> (chip: Chip, remaining: TimeInterval, reset: Date)? in
             guard !skipping.contains(chip.id),
@@ -733,6 +742,14 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
             raw["last"] = lastAt.timeIntervalSince1970
         }
         UserDefaults.standard.set(raw, forKey: Self.leftoverFlashKey)
+    }
+
+    private func resetStamps(_ chips: [Chip]) -> [String: Date] {
+        var stamps: [String: Date] = [:]
+        for chip in chips {
+            if let reset = chip.resetAt { stamps[chip.id] = reset }
+        }
+        return stamps
     }
 
     private func flashLeftover(_ ids: [String]) {

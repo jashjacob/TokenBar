@@ -91,10 +91,12 @@ enum UsageLog {
     }
 
     /// Runs of one window, in time order. A reset starts a new run.
+    /// One sample that forgot its stamp stays in the run on either side.
     static func runs(_ samples: [Sample]) -> [[Sample]] {
+        let ordered = samples.sorted { $0.t < $1.t }
         var groups: [[Sample]] = []
-        for sample in samples.sorted(by: { $0.t < $1.t }) {
-            if var last = groups.last, let end = last.last, sameReset(end.r, sample.r) {
+        for (index, sample) in ordered.enumerated() {
+            if var last = groups.last, belongs(sample, to: last, upcoming: ordered.dropFirst(index + 1)) {
                 last.append(sample)
                 groups[groups.count - 1] = last
             } else {
@@ -102,6 +104,19 @@ enum UsageLog {
             }
         }
         return groups
+    }
+
+    private static func belongs(_ sample: Sample, to group: [Sample], upcoming: ArraySlice<Sample>) -> Bool {
+        let anchor = group.last { $0.r != nil }?.r
+        if let sampleReset = sample.r {
+            guard let anchor else { return group.allSatisfy { $0.r == nil } }
+            return sameReset(anchor, sampleReset)
+        }
+        if let ahead = upcoming.first(where: { $0.r != nil })?.r {
+            guard let anchor else { return false }
+            return sameReset(anchor, ahead)
+        }
+        return true
     }
 
     private static func load() {
@@ -129,7 +144,12 @@ enum UsageLog {
         }
     }
 
-    private static func save() {
+    static func flush() {
+        saveScheduled = false
+        save(retry: false)
+    }
+
+    private static func save(retry: Bool = true) {
         guard dirty else { return }
         dirty = false
         let now = Date().timeIntervalSince1970
@@ -148,6 +168,7 @@ enum UsageLog {
         } catch {
             Log.line("usage log save failed: \(error.localizedDescription)")
             dirty = true
+            if retry { scheduleSave() }
         }
     }
 

@@ -357,19 +357,33 @@ private final class TouchBarSettingsPane: NSViewController {
         stack.setCustomSpacing(6, after: hiddenHeading)
         self.hint = hint
         view = SettingsChrome.page(stack)
+        render()
     }
 
     private var hint: NSTextField?
+    private var sawApply = false
+    private var lastBounce = false
+    private var lastLeftovers: [String] = []
 
     func apply(bounce enabled: Bool, leftovers ids: [String]) {
+        sawApply = true
+        lastBounce = enabled
+        lastLeftovers = ids
         guard isViewLoaded else { return }
+        render()
+    }
+
+    /// The Touch Bar pane is built the first time it is selected. A poll may
+    /// already have delivered the switch and the hidden rows.
+    private func render() {
         applying = true
-        bounce.state = enabled ? .on : .off
+        bounce.state = lastBounce ? .on : .off
         hiddenRows.arrangedSubviews.forEach {
             hiddenRows.removeArrangedSubview($0)
             $0.removeFromSuperview()
         }
-        let show = !ids.isEmpty
+        let ids = lastLeftovers
+        let show = sawApply && !ids.isEmpty
         hiddenHeading.isHidden = !show
         hint?.isHidden = !show
         hiddenCard.isHidden = !show
@@ -439,11 +453,29 @@ private final class SourcesSettingsPane: NSViewController {
         trackerPills.setContentHuggingPriority(.defaultLow, for: .horizontal)
         fallbackPills.setContentHuggingPriority(.defaultLow, for: .horizontal)
         view = SettingsChrome.page(stack)
+        render()
     }
 
+    private var sawApply = false
+    private var lastEnabled = false
+    private var lastTracker: [String] = []
+    private var lastFallback: [String] = []
+
     func apply(fallbacks enabled: Bool, tracker: [String], fallback: [String]) {
+        sawApply = true
+        lastEnabled = enabled
+        lastTracker = tracker
+        lastFallback = fallback
         guard isViewLoaded else { return }
+        render()
+    }
+
+    /// Sources is built the first time it is selected. Use the poll that already arrived.
+    private func render() {
         applying = true
+        let enabled = sawApply ? lastEnabled : ChipPreferences.fallbacksEnabled
+        let tracker = sawApply ? lastTracker : []
+        let fallback = sawApply ? lastFallback : []
         fallbacks.state = enabled ? .on : .off
         trackerPills.setNames(tracker)
         fallbackPills.setNames(fallback)
