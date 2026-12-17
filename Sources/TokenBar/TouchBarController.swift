@@ -714,6 +714,16 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
             guard reset.timeIntervalSince(now) > -86_400 else { continue }
             history.closeSpoken[id] = reset
         }
+        let pace = raw["pace"] as? [String: Double] ?? [:]
+        for (id, stamp) in pace {
+            let reset = Date(timeIntervalSince1970: stamp)
+            guard reset.timeIntervalSince(now) > -86_400 else { continue }
+            history.paceSpoken[id] = reset
+        }
+        let paceAt = raw["paceAt"] as? [String: Double] ?? [:]
+        for (id, stamp) in paceAt where history.paceSpoken[id] != nil {
+            history.paceAt[id] = Date(timeIntervalSince1970: stamp)
+        }
         leftoverHistory = history
     }
 
@@ -737,7 +747,15 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
         for (id, reset) in leftoverHistory.closeSpoken {
             close[id] = reset.timeIntervalSince1970
         }
-        var raw: [String: Any] = ["chips": chips, "close": close]
+        var pace: [String: Double] = [:]
+        for (id, reset) in leftoverHistory.paceSpoken {
+            pace[id] = reset.timeIntervalSince1970
+        }
+        var paceAt: [String: Double] = [:]
+        for (id, at) in leftoverHistory.paceAt {
+            paceAt[id] = at.timeIntervalSince1970
+        }
+        var raw: [String: Any] = ["chips": chips, "close": close, "pace": pace, "paceAt": paceAt]
         if let lastAt = leftoverHistory.lastAt {
             raw["last"] = lastAt.timeIntervalSince1970
         }

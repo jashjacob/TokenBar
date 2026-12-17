@@ -9,12 +9,12 @@ enum LeftoverBanner {
     static let grokMinimumUnused: Double = 10
     /// The label is just "GrokBot", but the window behind it is always 7 days.
     static let grokBotID = "cursor.quaternary_window"
-    /// Recent pace, not the whole week. Two hours shows whether this sitting will finish it.
-    static let grokBotLookback: TimeInterval = 2 * 3600
     /// The usage log keeps a point about every 20 minutes. A shorter gap is not a pace.
     static let grokBotMinSpan: TimeInterval = 20 * 60
-    /// One more line in the last two hours, after an earlier warning for this same reset.
-    static let grokBotCloseHorizon: TimeInterval = 2 * 3600
+    /// A long week does not need a whole day of pace. Six hours is enough to see the sitting.
+    static let grokBotLookbackCap: TimeInterval = 6 * 3600
+    /// Landing within a couple of percent is close enough to finished.
+    static let grokBotFinishSlop = 2
     /// A week or a month. The last day is the warning.
     static let weekHorizon: TimeInterval = 24 * 3600
     static let weekMinimumUnused: Double = 20
@@ -36,23 +36,19 @@ enum LeftoverBanner {
     }
 
     /// More than half is still unused and only a few hours remain.
-    /// GrokBot can speak again in its last two hours when the recent pace still leaves some.
-    static func isClose(_ choice: Choice, now: Date = Date()) -> Bool {
-        if choice.remaining <= closeHorizon && choice.unused > weekEarlyMinimumUnused {
-            return true
-        }
-        guard choice.id == grokBotID, choice.remaining <= grokBotCloseHorizon else { return false }
-        return grokBotLeavesSome(
-            percent: 100 - choice.unused,
-            remaining: choice.remaining,
-            resetAt: choice.resetAt,
-            now: now
-        )
+    /// GrokBot does not use this. Its repeat is when the time left has halved.
+    static func isClose(_ choice: Choice, now _: Date = Date()) -> Bool {
+        choice.id != grokBotID
+            && choice.remaining <= closeHorizon
+            && choice.unused > weekEarlyMinimumUnused
     }
 
     struct History {
         var lastAt: Date?
         var spoken: [String: Date] = [:]
+        /// GrokBot's pace line for this reset, and when that line was said.
+        var paceSpoken: [String: Date] = [:]
+        var paceAt: [String: Date] = [:]
         /// The close line for a reset, so the earlier warning does not use up the last few hours.
         var closeSpoken: [String: Date] = [:]
 
@@ -65,8 +61,7 @@ enum LeftoverBanner {
                 return lhs.id < rhs.id
             }
             let best = ranked.first { choice in
-                let said = LeftoverBanner.isClose(choice) ? closeSpoken[choice.id] : spoken[choice.id]
-                guard let said else { return true }
+                guard let said = stamp(for: choice, now: now) else { return true }
                 return abs(said.timeIntervalSince(choice.resetAt)) >= sameWindow
             }
             guard let best else { return nil }
@@ -76,13 +71,48 @@ enum LeftoverBanner {
         }
 
         mutating func remember(_ choice: Choice, now: Date) {
-            if LeftoverBanner.isClose(choice) {
+            switch slot(for: choice, now: now) {
+            case .close:
                 closeSpoken[choice.id] = choice.resetAt
+                spoken[choice.id] = choice.resetAt
+            case .pace:
+                paceSpoken[choice.id] = choice.resetAt
+                paceAt[choice.id] = now
+            case .spoken:
+                spoken[choice.id] = choice.resetAt
             }
-            spoken[choice.id] = choice.resetAt
             lastAt = now
             spoken = spoken.filter { $0.value.timeIntervalSince(now) > -86_400 }
+            paceSpoken = paceSpoken.filter { $0.value.timeIntervalSince(now) > -86_400 }
+            paceAt = paceAt.filter { paceSpoken[$0.key] != nil }
             closeSpoken = closeSpoken.filter { $0.value.timeIntervalSince(now) > -86_400 }
+        }
+
+        /// GrokBot follows the pace. Everyone else keeps the week line, then the close line.
+        private func slot(for choice: Choice, now: Date) -> Slot {
+            if LeftoverBanner.isClose(choice, now: now) { return .close }
+            if choice.id == LeftoverBanner.grokBotID { return .pace }
+            return .spoken
+        }
+
+        /// Nil means this choice may speak. A pace line may speak again once the time left has halved.
+        private func stamp(for choice: Choice, now: Date) -> Date? {
+            switch slot(for: choice, now: now) {
+            case .close: return closeSpoken[choice.id]
+            case .spoken: return spoken[choice.id]
+            case .pace:
+                guard let said = paceSpoken[choice.id], same(said, choice.resetAt) else { return nil }
+                guard let at = paceAt[choice.id] else { return nil }
+                let thenLeft = choice.resetAt.timeIntervalSince(at)
+                guard thenLeft > 0 else { return said }
+                if choice.remaining <= thenLeft / 2 { return nil }
+                return said
+            }
+        }
+
+        private func same(_ said: Date?, _ reset: Date) -> Bool {
+            guard let said else { return false }
+            return abs(said.timeIntervalSince(reset)) < LeftoverBanner.sameWindow
         }
 
         /// Keep the spoken reset on the sliding stamp, so the same window is not said twice.
@@ -96,9 +126,16 @@ enum LeftoverBanner {
                 }
             }
             walk(&spoken)
+            walk(&paceSpoken)
             walk(&closeSpoken)
             return moved
         }
+    }
+
+    private enum Slot {
+        case spoken
+        case pace
+        case close
     }
 
     /// Five-hour chips come back the same afternoon, so they never qualify.
@@ -116,7 +153,8 @@ enum LeftoverBanner {
         if id == grokID, remaining <= grokHorizon, percent > 0, unused >= grokMinimumUnused {
             return true
         }
-        let week = windowTag == "7d" || windowTag == "wk" || id == grokBotID
+        // GrokBot is the pace check below, not the 20% and 50% week lines.
+        let week = windowTag == "7d" || windowTag == "wk"
         if week, remaining < weekEarlyHorizon, unused > weekEarlyMinimumUnused {
             return true
         }
@@ -127,8 +165,14 @@ enum LeftoverBanner {
         return grokBotLeavesSome(percent: percent, remaining: remaining, resetAt: resetAt, now: now)
     }
 
-    /// True when GrokBot still shows at least 1% unused and the recent pace lands short of 100%.
-    /// No trustworthy pace in the final two hours still counts: the leftover is there.
+    /// How far back to read the pace. A third of the time left, never shorter than one
+    /// saved sample, and never longer than six hours.
+    static func grokBotLookback(remaining: TimeInterval) -> TimeInterval {
+        min(max(remaining / 3, grokBotMinSpan), grokBotLookbackCap)
+    }
+
+    /// True when the recent pace would still leave a couple of percent at the reset.
+    /// The rate it needs is just the leftover divided by the time left.
     static func grokBotLeavesSome(
         percent: Double,
         remaining: TimeInterval,
@@ -138,7 +182,7 @@ enum LeftoverBanner {
     ) -> Bool {
         guard remaining > floor, let resetAt else { return false }
         let used = min(max(percent, 0), 100)
-        guard 100 - Chip.shownPercent(used) >= 1 else { return false }
+        guard 100 - Chip.shownPercent(used) >= grokBotFinishSlop else { return false }
         let points = samples ?? (UsageLog.stored()[grokBotID]?.points ?? [])
         let nowT = now.timeIntervalSince1970
         let resetT = resetAt.timeIntervalSince1970
@@ -146,22 +190,23 @@ enum LeftoverBanner {
               let end = run.last,
               UsageLog.sameReset(end.r, resetT)
         else {
-            return remaining <= grokBotCloseHorizon
+            return remaining <= grokBotMinSpan
         }
+        let lookback = grokBotLookback(remaining: remaining)
         let recent = run.filter { sample in
             let age = nowT - sample.t
-            return age >= 0 && age <= grokBotLookback
+            return age >= 0 && age <= lookback
         }
         guard let oldest = recent.first else {
-            return remaining <= grokBotCloseHorizon
+            return remaining <= grokBotMinSpan
         }
         let span = nowT - oldest.t
         guard span >= grokBotMinSpan else {
-            return remaining <= grokBotCloseHorizon
+            return remaining <= grokBotMinSpan
         }
         let projected = used + ((used - oldest.p) / span) * remaining
         let landed = min(max(projected, 0), 100)
-        return 100 - Chip.shownPercent(landed) >= 1
+        return 100 - Chip.shownPercent(landed) >= grokBotFinishSlop
     }
 
     static func sentence(id: String, label: String, windowTag: String?, percent: Double, remaining: TimeInterval) -> String {
