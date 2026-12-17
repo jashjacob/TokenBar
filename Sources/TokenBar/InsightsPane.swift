@@ -126,7 +126,7 @@ final class InsightsPane: NSViewController {
         titleLabel.stringValue = item.label
         liveLabel.stringValue = liveText(chip)
         if ChipLayout.isSession(chip) {
-            graph.plot = UsagePlot.sessionWindows(UsageLog.runs(points))
+            graph.plot = UsagePlot.sessionWindows(points)
         } else {
             graph.plot = UsagePlot.billingWindow(points, chip: chip)
         }
@@ -422,9 +422,11 @@ struct UsagePlot {
     var legend: [LegendItem] = []
 
     /// Last few 5h sittings, lined up from the start of each window.
-    static func sessionWindows(_ runs: [[UsageLog.Sample]], now: Date = Date()) -> UsagePlot {
+    /// Codex slides its reset while idle; those samples are not one sitting.
+    static func sessionWindows(_ samples: [UsageLog.Sample], now: Date = Date()) -> UsagePlot {
         let length: TimeInterval = 5 * 3600
-        let recent = Array(runs.suffix(8))
+        let sittings = overlaySittings(samples)
+        let recent = Array(sittings.suffix(8))
         var plot = UsagePlot(
             runs: [
                 Run(points: [(0, 0), (1, 1)], emphasis: 1, tint: nil, style: .guide),
@@ -445,7 +447,7 @@ struct UsagePlot {
             plot.runs.append(Run(points: points, emphasis: newest ? 1 : 0.4, tint: index))
             keys.append(LegendItem(
                 color: color(tint: index),
-                title: sittingTitle(run, newest: newest, now: now),
+                title: sittingTitle(run, length: length, newest: newest, now: now),
                 strong: newest
             ))
         }
@@ -455,8 +457,44 @@ struct UsagePlot {
         return plot
     }
 
-    private static func sittingTitle(_ run: [UsageLog.Sample], newest: Bool, now: Date) -> String {
-        let start = run.first.map { Date(timeIntervalSince1970: $0.t) } ?? now
+    /// Samples that share a reset (a minute or two of Codex slide). A stamp
+    /// that walks forward while idle is the next window, not the same sitting.
+    private static func overlaySittings(_ samples: [UsageLog.Sample]) -> [[UsageLog.Sample]] {
+        let ordered = samples.sorted { $0.t < $1.t }
+        var groups: [[UsageLog.Sample]] = []
+        for sample in ordered {
+            if var last = groups.last, overlaySame(last.last?.r, sample.r) {
+                last.append(sample)
+                groups[groups.count - 1] = last
+            } else {
+                groups.append([sample])
+            }
+        }
+        guard let current = groups.last else { return [] }
+        return groups.filter { run in
+            run.last?.t == current.last?.t || (run.map(\.p).max() ?? 0) >= 2
+        }
+    }
+
+    private static func overlaySame(_ older: TimeInterval?, _ newer: TimeInterval?) -> Bool {
+        switch (older, newer) {
+        case (nil, nil):
+            return true
+        case let (a?, b?):
+            return abs(a - b) <= LeftoverBanner.sameWindow
+        default:
+            return false
+        }
+    }
+
+    private static func sittingTitle(
+        _ run: [UsageLog.Sample],
+        length: TimeInterval,
+        newest: Bool,
+        now: Date
+    ) -> String {
+        let reset = run.compactMap(\.r).max() ?? run.last?.t ?? now.timeIntervalSince1970
+        let start = Date(timeIntervalSince1970: reset - length)
         let when = sittingWhen(start, now: now)
         if newest { return "This sitting · \(when)" }
         return when
