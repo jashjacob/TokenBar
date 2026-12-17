@@ -8,7 +8,7 @@ final class InsightsPane: NSViewController {
     private let titleLabel = NSTextField(labelWithString: "")
     private let liveLabel = NSTextField(labelWithString: "")
     private let graph = UsageGraphView()
-    private let legend = NSTextField(labelWithString: "")
+    private let legend = InsightsLegend()
     private var chips: [Chip] = []
     private var selectedID: String?
     private var quietOpen = false
@@ -30,8 +30,7 @@ final class InsightsPane: NSViewController {
         head.alignment = .centerY
         head.spacing = 8
 
-        legend.font = .systemFont(ofSize: 11, weight: .medium)
-        legend.textColor = .tertiaryLabelColor
+        legend.translatesAutoresizingMaskIntoConstraints = false
 
         graph.translatesAutoresizingMaskIntoConstraints = false
         graph.setContentHuggingPriority(.defaultLow, for: .vertical)
@@ -116,7 +115,7 @@ final class InsightsPane: NSViewController {
             verdict.stringValue = "The log starts with the next poll and keeps 7 days."
             titleLabel.stringValue = ""
             liveLabel.stringValue = ""
-            legend.stringValue = ""
+            legend.items = []
             graph.plot = UsagePlot(runs: [], xMarks: [])
             return
         }
@@ -128,11 +127,10 @@ final class InsightsPane: NSViewController {
         liveLabel.stringValue = liveText(chip)
         if ChipLayout.isSession(chip) {
             graph.plot = UsagePlot.sessionWindows(UsageLog.runs(points))
-            legend.stringValue = "Dashed line is even burn. Older sittings fade. The newest is the strong line."
         } else {
             graph.plot = UsagePlot.billingWindow(points, chip: chip)
-            legend.stringValue = "Dashed gray is an even window. Pink is this sitting’s pace to the reset."
         }
+        legend.items = graph.plot.legend
     }
 
     private func liveText(_ chip: Chip) -> String {
@@ -289,7 +287,109 @@ private final class InsightsRail: NSView {
     }
 }
 
+private final class InsightsLegend: NSView {
+    var items: [UsagePlot.LegendItem] = [] {
+        didSet { rebuild() }
+    }
+
+    private var lastHeight: CGFloat = 0
+
+    override var isFlipped: Bool { true }
+
+    private func rebuild() {
+        subviews.forEach { $0.removeFromSuperview() }
+        for item in items {
+            addSubview(LegendKey(item: item))
+        }
+        needsLayout = true
+        invalidateIntrinsicContentSize()
+    }
+
+    override func layout() {
+        let width = bounds.width
+        guard width > 1 else { return }
+        let gapX: CGFloat = 14
+        let gapY: CGFloat = 6
+        let height: CGFloat = 16
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        for view in subviews {
+            var keyWidth = view.intrinsicContentSize.width
+            keyWidth = min(keyWidth, width)
+            if x > 0, x + keyWidth > width {
+                x = 0
+                y += height + gapY
+            }
+            view.frame = NSRect(x: x, y: y, width: keyWidth, height: height)
+            x += keyWidth + gapX
+        }
+        let needed = subviews.isEmpty ? 0 : y + height
+        if abs(needed - lastHeight) > 0.5 {
+            lastHeight = needed
+            invalidateIntrinsicContentSize()
+        }
+    }
+
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: NSView.noIntrinsicMetric, height: items.isEmpty ? 0 : max(lastHeight, 16))
+    }
+
+    override func setFrameSize(_ newSize: NSSize) {
+        let changed = abs(newSize.width - bounds.width) > 0.5
+        super.setFrameSize(newSize)
+        if changed { needsLayout = true }
+    }
+}
+
+private final class LegendKey: NSView {
+    private let item: UsagePlot.LegendItem
+
+    init(item: UsagePlot.LegendItem) {
+        self.item = item
+        super.init(frame: .zero)
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    override var isFlipped: Bool { true }
+
+    override var intrinsicContentSize: NSSize {
+        let text = (item.title as NSString).size(withAttributes: attrs)
+        return NSSize(width: 16 + 6 + text.width, height: 16)
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let swatch = NSRect(x: 0, y: 6.5, width: 16, height: 3)
+        let path = NSBezierPath(roundedRect: swatch, xRadius: 1.5, yRadius: 1.5)
+        if item.dashed {
+            item.color.setStroke()
+            path.lineWidth = item.strong ? 2 : 1.5
+            path.setLineDash([3, 2], count: 2, phase: 0)
+            path.stroke()
+        } else {
+            item.color.setFill()
+            path.fill()
+        }
+        let textOrigin = NSPoint(x: 22, y: 1)
+        (item.title as NSString).draw(at: textOrigin, withAttributes: attrs)
+    }
+
+    private var attrs: [NSAttributedString.Key: Any] {
+        [
+            .font: NSFont.systemFont(ofSize: 11, weight: item.strong ? .semibold : .medium),
+            .foregroundColor: item.strong ? NSColor.labelColor : NSColor.secondaryLabelColor,
+        ]
+    }
+}
+
 struct UsagePlot {
+    struct LegendItem {
+        var color: NSColor
+        var title: String
+        var dashed: Bool = false
+        var strong: Bool = false
+    }
+
     struct Run {
         enum Style {
             case line
@@ -319,9 +419,10 @@ struct UsagePlot {
     var runs: [Run]
     var xMarks: [(x: CGFloat, title: String)]
     var nowX: CGFloat? = nil
+    var legend: [LegendItem] = []
 
     /// Last few 5h sittings, lined up from the start of each window.
-    static func sessionWindows(_ runs: [[UsageLog.Sample]]) -> UsagePlot {
+    static func sessionWindows(_ runs: [[UsageLog.Sample]], now: Date = Date()) -> UsagePlot {
         let length: TimeInterval = 5 * 3600
         let recent = Array(runs.suffix(8))
         var plot = UsagePlot(
@@ -330,6 +431,7 @@ struct UsagePlot {
             ],
             xMarks: [(0, "0h"), (0.5, "2.5h"), (1, "5h")]
         )
+        var keys: [LegendItem] = []
         for (index, run) in recent.enumerated() {
             let newest = index == recent.count - 1
             var points: [(x: CGFloat, y: CGFloat)] = []
@@ -340,11 +442,36 @@ struct UsagePlot {
                 points.append((x: CGFloat(into), y: CGFloat(min(max(sample.p, 0), 100) / 100)))
             }
             guard !points.isEmpty else { continue }
-            let reset = run.compactMap(\.r).max() ?? 0
-            let slot = Int((reset / length).rounded())
-            plot.runs.append(Run(points: points, emphasis: newest ? 1 : 0.4, tint: slot))
+            plot.runs.append(Run(points: points, emphasis: newest ? 1 : 0.4, tint: index))
+            keys.append(LegendItem(
+                color: color(tint: index),
+                title: sittingTitle(run, newest: newest, now: now),
+                strong: newest
+            ))
         }
+        plot.legend = keys.reversed() + [
+            LegendItem(color: .secondaryLabelColor, title: "Even burn", dashed: true),
+        ]
         return plot
+    }
+
+    private static func sittingTitle(_ run: [UsageLog.Sample], newest: Bool, now: Date) -> String {
+        let start = run.first.map { Date(timeIntervalSince1970: $0.t) } ?? now
+        let when = sittingWhen(start, now: now)
+        if newest { return "This sitting · \(when)" }
+        return when
+    }
+
+    private static func sittingWhen(_ date: Date, now: Date) -> String {
+        let clock = DateFormatter()
+        clock.setLocalizedDateFormatFromTemplate("j:mm")
+        let time = clock.string(from: date)
+        let calendar = Calendar.current
+        if calendar.isDate(date, inSameDayAs: now) { return time }
+        if calendar.isDateInYesterday(date) { return "Yesterday \(time)" }
+        let day = DateFormatter()
+        day.setLocalizedDateFormatFromTemplate("EEE")
+        return "\(day.string(from: date)) \(time)"
     }
 
     /// One billing window, now on the right of elapsed time, projection to the reset.
@@ -378,6 +505,11 @@ struct UsagePlot {
                 plot.runs.append(Run(points: projection, emphasis: 1, tint: nil, style: .projection))
             }
         }
+        plot.legend = [
+            LegendItem(color: color(tint: nil), title: "This window", strong: true),
+            LegendItem(color: .systemPink, title: "Pace to reset", dashed: true),
+            LegendItem(color: .secondaryLabelColor, title: "Even window", dashed: true),
+        ]
         return plot
     }
 
