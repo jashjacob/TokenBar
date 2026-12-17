@@ -37,21 +37,8 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         self.offline = offline
         self.lastError = error
         applyIcon(offline: offline)
-        if let button = item.button {
-            var lines: [String] = []
-            if let today {
-                if ChipPreferences.isVisible(ChipPreferences.todayTokensID) {
-                    lines.append(today.tokenMenuTitle)
-                }
-                if ChipPreferences.isVisible(ChipPreferences.todayCostID) {
-                    lines.append(today.costMenuTitle)
-                }
-            }
-            lines.append(contentsOf: chips.filter {
-                ChipPreferences.isVisible($0.id) && !Chip.heldOffStrip($0.id, among: chips)
-            }.map(\.tooltipTitle))
-            button.toolTip = error ?? (lines.isEmpty ? "TokenBar" : lines.joined(separator: "\n"))
-        }
+        // A multi-line status-item tooltip can stick on screen until the extra is clicked.
+        item.button?.toolTip = error
         if menuOpen {
             menuDirty = true
             SettingsWindow.shared.update(chips: chips, today: today, offline: offline, error: lastError)
