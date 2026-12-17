@@ -96,7 +96,7 @@ final class InsightsPane: NSViewController {
     private func reload(keepSelection: Bool) {
         UsageLog.prepare()
         let stored = UsageLog.stored()
-        let listed = listedChips(stored: stored)
+        let listed = listedChips()
         let quiet = listed.filter { isQuiet($0, stored: stored) }
         let main = listed.filter { item in !quiet.contains(where: { $0.id == item.id }) }
 
@@ -141,7 +141,7 @@ final class InsightsPane: NSViewController {
         return "\(used)%"
     }
 
-    private func listedChips(stored: [String: UsageLog.Series]) -> [(id: String, label: String)] {
+    private func listedChips() -> [(id: String, label: String)] {
         let visible = chips.filter {
             ChipPreferences.isVisible($0.id) && !Chip.heldOffStrip($0.id, among: chips)
         }
@@ -153,12 +153,6 @@ final class InsightsPane: NSViewController {
         }
         for chip in chips where seen.insert(chip.id).inserted {
             items.append((chip.id, chip.label))
-        }
-        let extra = stored.keys.filter { !seen.contains($0) }.sorted {
-            (stored[$0]?.label ?? $0) < (stored[$1]?.label ?? $1)
-        }
-        for id in extra {
-            items.append((id, stored[id]?.label ?? id))
         }
         return items
     }
