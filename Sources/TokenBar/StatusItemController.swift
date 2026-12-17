@@ -55,6 +55,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         if menuOpen {
             menuDirty = true
             SettingsWindow.shared.update(chips: chips, today: today, offline: offline, error: lastError)
+            InsightsWindow.shared.update(chips: chips)
             return
         }
         installMenu()
@@ -64,6 +65,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         if menuOpen {
             menuDirty = true
             SettingsWindow.shared.update(chips: chips, today: today, offline: offline, error: lastError)
+            InsightsWindow.shared.update(chips: chips)
             return
         }
         installMenu()
@@ -75,6 +77,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
         menu.delegate = self
         item.menu = menu
         SettingsWindow.shared.update(chips: chips, today: today, offline: offline, error: lastError)
+        InsightsWindow.shared.update(chips: chips)
     }
 
     func menuWillOpen(_ menu: NSMenu) {
@@ -237,7 +240,7 @@ final class StatusItemController: NSObject, NSMenuDelegate {
     }
 
     @objc private func insightsClicked() {
-        SettingsWindow.shared.showInsights(chips: chips, today: today, offline: offline, error: lastError)
+        InsightsWindow.shared.show(chips: chips)
     }
 
     @objc private func settingsClicked() {

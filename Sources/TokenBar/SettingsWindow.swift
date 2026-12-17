@@ -7,14 +7,15 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     static let shared = SettingsWindow()
 
     private var window: NSWindow?
-    private var restoreAccessory = false
     private let root = SettingsRootController()
     private let general = GeneralSettingsPane()
     private let touch = TouchBarSettingsPane()
     private let sources = SourcesSettingsPane()
-    private let insights = InsightsSettingsPane()
     private let about = AboutSettingsPane()
     private var touchBar: TouchBarController?
+    private var visible = false
+
+    var isOpen: Bool { visible }
     private var onRefresh: (Bool) -> Void = { _ in }
     private var onVisibilityChange: () -> Void = {}
 
@@ -39,13 +40,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         general.apply(offline: offline, error: error)
         touch.apply(bounce: touchBar?.bounceStripBot ?? false, leftovers: leftovers)
         sources.apply(fallbacks: ChipPreferences.fallbacksEnabled, tracker: tracker, fallback: fallback)
-        insights.apply(chips: chips)
-    }
-
-    func showInsights(chips: [Chip], today: TodayUsage?, offline: Bool, error: String?) {
-        root.pendingTitle = "Insights"
-        show(chips: chips, today: today, offline: offline, error: error)
-        root.showPane(named: "Insights")
     }
 
     func show(chips: [Chip], today: TodayUsage?, offline: Bool, error: String?) {
@@ -53,20 +47,14 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             window = makeWindow()
             window?.center()
         }
+        visible = true
         update(chips: chips, today: today, offline: offline, error: error)
-        if NSApp.activationPolicy() != .regular {
-            NSApp.setActivationPolicy(.regular)
-            restoreAccessory = true
-        }
-        NSApp.activate(ignoringOtherApps: true)
-        window?.center()
-        window?.makeKeyAndOrderFront(nil)
+        AppWindows.present(window!)
     }
 
     func windowWillClose(_ notification: Notification) {
-        guard restoreAccessory else { return }
-        NSApp.setActivationPolicy(.accessory)
-        restoreAccessory = false
+        visible = false
+        AppWindows.dismissIfIdle()
     }
 
     private func wire() {
@@ -111,7 +99,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             ("General", general),
             ("Touch Bar", touch),
             ("Sources", sources),
-            ("Insights", insights),
             ("About", about),
         ]
         root.preferredContentSize = NSSize(width: 720, height: 500)
@@ -533,8 +520,8 @@ private final class AboutSettingsPane: NSViewController {
     }
 }
 
-private enum SettingsChrome {
-    static func header() -> NSView {
+enum SettingsChrome {
+    static func header(badge: String? = nil) -> NSView {
         let icon = NSImageView()
         icon.image = StripBotView.logoImage(size: 64)
         icon.imageScaling = .scaleProportionallyUpOrDown
@@ -544,7 +531,7 @@ private enum SettingsChrome {
             icon.heightAnchor.constraint(equalToConstant: 28),
         ])
         let name = label("TokenBar", size: 15, weight: .semibold, color: .labelColor)
-        let version = OutlinePill(text: "v\(AppInfo.version)")
+        let version = OutlinePill(text: badge ?? "v\(AppInfo.version)")
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         let row = NSStackView(views: [icon, name, spacer, version])
@@ -668,7 +655,7 @@ private enum SettingsChrome {
     }
 }
 
-private final class RoundCard: NSView {
+final class RoundCard: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
@@ -703,7 +690,7 @@ private final class RoundWell: NSView {
     }
 }
 
-private final class OutlinePill: NSView {
+final class OutlinePill: NSView {
     private let text: String
 
     init(text: String) {
@@ -777,7 +764,7 @@ private final class PillBar: NSView {
     }
 }
 
-private final class CapsuleButton: NSButton {
+final class CapsuleButton: NSButton {
     var isOn = false {
         didSet { needsDisplay = true }
     }

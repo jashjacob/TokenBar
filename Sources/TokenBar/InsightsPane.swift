@@ -1,125 +1,158 @@
 import AppKit
 
-/// Several chips at once, over the last day or the last week.
+/// One chip, one chart. 5h chips overlay sittings. Week chips show the billing window.
 @MainActor
-final class InsightsSettingsPane: NSViewController {
-    private let summary = NSTextField(wrappingLabelWithString: "")
-    private let spanControl = NSSegmentedControl(labels: ["24 hours", "7 days"], trackingMode: .selectOne, target: nil, action: nil)
-    private let checks = NSStackView()
-    private let graphs = NSStackView()
+final class InsightsPane: NSViewController {
+    private let rail = InsightsRail()
+    private let verdict = NSTextField(wrappingLabelWithString: "")
+    private let titleLabel = NSTextField(labelWithString: "")
+    private let liveLabel = NSTextField(labelWithString: "")
+    private let graph = UsageGraphView()
+    private let legend = NSTextField(labelWithString: "")
     private var chips: [Chip] = []
-    private var selectedIDs = Set<String>()
-    private var spanIsDay = true
-    private var checkIDs: [String] = []
-    private var cards: [Card] = []
-
-    private struct Card {
-        var id: String
-        var timeline: UsageGraphView
-        var windows: UsageGraphView?
-    }
+    private var selectedID: String?
+    private var quietOpen = false
 
     override func loadView() {
-        summary.font = .systemFont(ofSize: 13)
-        summary.textColor = .labelColor
-        summary.preferredMaxLayoutWidth = 640
+        verdict.font = .systemFont(ofSize: 16, weight: .medium)
+        verdict.textColor = .labelColor
+        verdict.preferredMaxLayoutWidth = 820
+        verdict.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-        spanControl.target = self
-        spanControl.action = #selector(spanPicked)
-        spanControl.selectedSegment = 0
-        spanControl.segmentStyle = .rounded
-        spanControl.setContentHuggingPriority(.required, for: .horizontal)
+        titleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
+        titleLabel.textColor = .labelColor
+        liveLabel.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
+        liveLabel.textColor = .secondaryLabelColor
+        liveLabel.alignment = .right
 
-        checks.orientation = .vertical
-        checks.alignment = .leading
-        checks.spacing = 4
+        let head = NSStackView(views: [titleLabel, NSView(), liveLabel])
+        head.orientation = .horizontal
+        head.alignment = .centerY
+        head.spacing = 8
 
-        graphs.orientation = .vertical
-        graphs.alignment = .leading
-        graphs.spacing = 8
+        legend.font = .systemFont(ofSize: 11, weight: .medium)
+        legend.textColor = .tertiaryLabelColor
 
-        let stack = NSStackView(views: [summary, spanControl, checks, graphs])
+        graph.translatesAutoresizingMaskIntoConstraints = false
+        graph.setContentHuggingPriority(.defaultLow, for: .vertical)
+        graph.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+
+        let cardStack = NSStackView(views: [head, graph, legend])
+        cardStack.orientation = .vertical
+        cardStack.alignment = .leading
+        cardStack.spacing = 8
+        cardStack.edgeInsets = NSEdgeInsets(top: 14, left: 14, bottom: 12, right: 14)
+        cardStack.translatesAutoresizingMaskIntoConstraints = false
+        head.trailingAnchor.constraint(equalTo: cardStack.trailingAnchor, constant: -14).isActive = true
+        graph.trailingAnchor.constraint(equalTo: cardStack.trailingAnchor, constant: -14).isActive = true
+        graph.heightAnchor.constraint(greaterThanOrEqualToConstant: 280).isActive = true
+        legend.trailingAnchor.constraint(equalTo: cardStack.trailingAnchor, constant: -14).isActive = true
+
+        let card = RoundCard()
+        card.translatesAutoresizingMaskIntoConstraints = false
+        card.addSubview(cardStack)
+        NSLayoutConstraint.activate([
+            cardStack.topAnchor.constraint(equalTo: card.topAnchor),
+            cardStack.leadingAnchor.constraint(equalTo: card.leadingAnchor),
+            cardStack.trailingAnchor.constraint(equalTo: card.trailingAnchor),
+            cardStack.bottomAnchor.constraint(equalTo: card.bottomAnchor),
+        ])
+
+        rail.onPick = { [weak self] id in
+            self?.selectedID = id
+            self?.reload(keepSelection: true)
+        }
+        rail.onQuiet = { [weak self] in
+            self?.quietOpen.toggle()
+            self?.reload(keepSelection: true)
+        }
+
+        let stack = NSStackView(views: [rail, verdict, card])
         stack.orientation = .vertical
         stack.alignment = .leading
         stack.spacing = 14
-        stack.edgeInsets = NSEdgeInsets(top: 0, left: 22, bottom: 22, right: 22)
         stack.translatesAutoresizingMaskIntoConstraints = false
-        graphs.widthAnchor.constraint(equalTo: stack.widthAnchor, constant: -44).isActive = true
+        rail.trailingAnchor.constraint(equalTo: stack.trailingAnchor).isActive = true
+        verdict.trailingAnchor.constraint(equalTo: stack.trailingAnchor).isActive = true
+        card.trailingAnchor.constraint(equalTo: stack.trailingAnchor).isActive = true
+        card.setContentHuggingPriority(.defaultLow, for: .vertical)
 
-        let document = NSView()
-        document.translatesAutoresizingMaskIntoConstraints = false
-        document.addSubview(stack)
-
-        let scroll = NSScrollView()
-        scroll.hasVerticalScroller = true
-        scroll.drawsBackground = false
-        scroll.documentView = document
-        scroll.translatesAutoresizingMaskIntoConstraints = false
-
+        let root = NSView()
+        root.addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.topAnchor.constraint(equalTo: document.topAnchor),
-            stack.leadingAnchor.constraint(equalTo: document.leadingAnchor),
-            stack.trailingAnchor.constraint(equalTo: document.trailingAnchor),
-            stack.bottomAnchor.constraint(equalTo: document.bottomAnchor),
-
-            document.topAnchor.constraint(equalTo: scroll.contentView.topAnchor),
-            document.leadingAnchor.constraint(equalTo: scroll.contentView.leadingAnchor),
-            document.trailingAnchor.constraint(equalTo: scroll.contentView.trailingAnchor),
-            document.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor),
+            stack.topAnchor.constraint(equalTo: root.topAnchor),
+            stack.leadingAnchor.constraint(equalTo: root.leadingAnchor, constant: 22),
+            stack.trailingAnchor.constraint(equalTo: root.trailingAnchor, constant: -22),
+            stack.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -22),
         ])
-        view = scroll
-        reload()
+        view = root
     }
 
     func apply(chips: [Chip]) {
         self.chips = chips
         guard isViewLoaded else { return }
-        reload()
+        reload(keepSelection: selectedID != nil)
     }
 
-    @objc private func spanPicked() {
-        spanIsDay = spanControl.selectedSegment == 0
-        cards = []
-        reload()
-    }
-
-    @objc private func chipToggled(_ sender: NSButton) {
-        guard let id = sender.identifier?.rawValue else { return }
-        var hidden = ChipPreferences.insightHiddenIDs
-        if sender.state == .on {
-            hidden.remove(id)
-        } else {
-            hidden.insert(id)
-        }
-        ChipPreferences.insightHiddenIDs = hidden
-        reload()
-    }
-
-    private func reload() {
+    private func reload(keepSelection: Bool) {
         UsageLog.prepare()
         let stored = UsageLog.stored()
-        let notes = UsageInsight.notes(chips: chips, samples: stored)
-        if notes.isEmpty, stored.values.allSatisfy({ $0.points.isEmpty }) {
-            summary.stringValue = "The log starts with the next poll and keeps 7 days. A 5h chip needs a few windows before the pace means anything."
-        } else if notes.isEmpty {
-            summary.stringValue = "Nothing is running ahead of its window yet. A 5h chip needs a few finished windows before the pace means anything. The log keeps 7 days."
-        } else {
-            summary.stringValue = notes.map(\.text).joined(separator: "\n\n")
+        let listed = listedChips(stored: stored)
+        let quiet = listed.filter { isQuiet($0, stored: stored) }
+        let main = listed.filter { item in !quiet.contains(where: { $0.id == item.id }) }
+
+        if !keepSelection || selectedID == nil || !listed.contains(where: { $0.id == selectedID }) {
+            selectedID = main.first?.id ?? listed.first?.id
         }
 
-        let known = listedChips(stored: stored)
-        let hidden = ChipPreferences.insightHiddenIDs
-        selectedIDs = Set(known.map(\.id)).subtracting(hidden)
-        if known.map(\.id) != checkIDs {
-            rebuildChecks(known)
-            checkIDs = known.map(\.id)
+        rail.set(
+            main: main.map { ($0.id, railTitle($0, stored: stored)) },
+            quiet: quiet.map { ($0.id, railTitle($0, stored: stored)) },
+            selectedID: selectedID,
+            quietOpen: quietOpen
+        )
+
+        guard let selectedID, let item = listed.first(where: { $0.id == selectedID }) else {
+            verdict.stringValue = "The log starts with the next poll and keeps 7 days."
+            titleLabel.stringValue = ""
+            liveLabel.stringValue = ""
+            legend.stringValue = ""
+            graph.plot = UsagePlot(runs: [], xMarks: [])
+            return
         }
-        refreshGraphs(known, stored: stored)
+
+        let chip = chip(for: item, stored: stored)
+        let points = stored[item.id]?.points ?? []
+        verdict.stringValue = UsageInsight.line(chip: chip, samples: points)
+        titleLabel.stringValue = item.label
+        liveLabel.stringValue = liveText(chip)
+        if ChipLayout.isSession(chip) {
+            graph.plot = UsagePlot.sessionWindows(UsageLog.runs(points))
+            legend.stringValue = "Dashed line is even burn. Older sittings fade. The newest is the strong line."
+        } else {
+            graph.plot = UsagePlot.billingWindow(points, chip: chip)
+            legend.stringValue = "Dashed gray is an even window. Pink is this sitting’s pace to the reset."
+        }
+    }
+
+    private func liveText(_ chip: Chip) -> String {
+        let used = Chip.shownPercent(chip.percent)
+        if let remaining = chip.remaining, remaining > 0 {
+            return "\(used)% · \(LeftoverBanner.time(remaining)) left"
+        }
+        return "\(used)%"
     }
 
     private func listedChips(stored: [String: UsageLog.Series]) -> [(id: String, label: String)] {
+        let visible = chips.filter {
+            ChipPreferences.isVisible($0.id) && !Chip.heldOffStrip($0.id, among: chips)
+        }
+        let ordered = ChipLayout.ordered(visible)
         var items: [(id: String, label: String)] = []
         var seen = Set<String>()
+        for chip in ordered where seen.insert(chip.id).inserted {
+            items.append((chip.id, chip.label))
+        }
         for chip in chips where seen.insert(chip.id).inserted {
             items.append((chip.id, chip.label))
         }
@@ -132,107 +165,142 @@ final class InsightsSettingsPane: NSViewController {
         return items
     }
 
-    private func rebuildChecks(_ items: [(id: String, label: String)]) {
-        checks.arrangedSubviews.forEach {
-            checks.removeArrangedSubview($0)
-            $0.removeFromSuperview()
-        }
-        var rowItems: [NSView] = []
-        func flush() {
-            guard !rowItems.isEmpty else { return }
-            let row = NSStackView(views: rowItems)
-            row.orientation = .horizontal
-            row.alignment = .centerY
-            row.spacing = 14
-            checks.addArrangedSubview(row)
-            rowItems = []
-        }
-        for item in items {
-            let box = NSButton(checkboxWithTitle: item.label, target: self, action: #selector(chipToggled(_:)))
-            box.identifier = NSUserInterfaceItemIdentifier(item.id)
-            box.state = selectedIDs.contains(item.id) ? .on : .off
-            box.font = .systemFont(ofSize: 12)
-            rowItems.append(box)
-            if rowItems.count == 4 { flush() }
-        }
-        flush()
+    private func railTitle(_ item: (id: String, label: String), stored: [String: UsageLog.Series]) -> String {
+        let percent = chips.first { $0.id == item.id }?.percent
+            ?? stored[item.id]?.points.last?.p
+            ?? 0
+        return "\(item.label)  \(Chip.shownPercent(percent))%"
     }
 
-    private func refreshGraphs(_ items: [(id: String, label: String)], stored: [String: UsageLog.Series]) {
-        let shown = items.filter { selectedIDs.contains($0.id) }
-        if shown.map(\.id) != cards.map(\.id) {
-            rebuildGraphs(shown, stored: stored)
+    private func isQuiet(_ item: (id: String, label: String), stored: [String: UsageLog.Series]) -> Bool {
+        let chip = chips.first { $0.id == item.id }
+        let peak = stored[item.id]?.points.map(\.p).max() ?? chip?.percent ?? 0
+        let now = chip?.percent ?? stored[item.id]?.points.last?.p ?? 0
+        return Chip.shownPercent(now) == 0 && peak < 2
+    }
+
+    private func chip(for item: (id: String, label: String), stored: [String: UsageLog.Series]) -> Chip {
+        if let live = chips.first(where: { $0.id == item.id }) { return live }
+        let last = stored[item.id]?.points.last
+        let reset = last?.r.map { Date(timeIntervalSince1970: $0) }
+        return Chip(
+            id: item.id,
+            label: item.label,
+            percent: last?.p ?? 0,
+            resetAt: reset,
+            windowSeconds: nil
+        )
+    }
+}
+
+private final class InsightsRail: NSView {
+    var onPick: (String) -> Void = { _ in }
+    var onQuiet: () -> Void = {}
+
+    private var main: [(id: String, title: String)] = []
+    private var quiet: [(id: String, title: String)] = []
+    private var selectedID: String?
+    private var quietOpen = false
+    private var lastHeight: CGFloat = 0
+
+    override var isFlipped: Bool { true }
+
+    func set(
+        main: [(id: String, title: String)],
+        quiet: [(id: String, title: String)],
+        selectedID: String?,
+        quietOpen: Bool
+    ) {
+        self.main = main
+        self.quiet = quiet
+        self.selectedID = selectedID
+        self.quietOpen = quietOpen
+        rebuild()
+    }
+
+    private func rebuild() {
+        subviews.forEach { $0.removeFromSuperview() }
+        func addChip(_ id: String, _ title: String) {
+            let button = CapsuleButton(title: title)
+            button.identifier = NSUserInterfaceItemIdentifier(id)
+            button.isOn = id == selectedID
+            button.target = self
+            button.action = #selector(picked(_:))
+            addSubview(button)
         }
-        let now = Date()
-        let span: TimeInterval = spanIsDay ? UsagePlot.day : UsageLog.horizon
-        let since = spanIsDay ? now.addingTimeInterval(-UsagePlot.day) : nil
-        for card in cards {
-            let points = stored[card.id]?.points ?? []
-            card.timeline.plot = UsagePlot.timeline(points, span: span, now: now)
-            if let windows = card.windows {
-                let runs = UsageLog.runs(points)
-                windows.plot = UsagePlot.sessionWindows(runs, since: since)
+        for item in main {
+            addChip(item.id, item.title)
+        }
+        let quietControl = CapsuleButton(title: quiet.isEmpty ? "Quiet" : "Quiet \(quiet.count)")
+        quietControl.isOn = quietOpen
+        quietControl.target = self
+        quietControl.action = #selector(quietPicked)
+        addSubview(quietControl)
+        if quietOpen {
+            for item in quiet {
+                addChip(item.id, item.title)
             }
+        }
+        needsLayout = true
+        invalidateIntrinsicContentSize()
+    }
+
+    @objc private func picked(_ sender: NSButton) {
+        guard let id = sender.identifier?.rawValue else { return }
+        onPick(id)
+    }
+
+    @objc private func quietPicked() {
+        onQuiet()
+    }
+
+    override func layout() {
+        let width = bounds.width
+        guard width > 1 else { return }
+        let gap: CGFloat = 8
+        let height: CGFloat = 30
+        var x: CGFloat = 0
+        var y: CGFloat = 0
+        for view in subviews {
+            var pillWidth = view.intrinsicContentSize.width
+            pillWidth = min(pillWidth, width)
+            if x > 0, x + pillWidth > width {
+                x = 0
+                y += height + gap
+            }
+            view.frame = NSRect(x: x, y: y, width: pillWidth, height: height)
+            x += pillWidth + gap
+        }
+        let needed = subviews.isEmpty ? 0 : y + height
+        if abs(needed - lastHeight) > 0.5 {
+            lastHeight = needed
+            invalidateIntrinsicContentSize()
         }
     }
 
-    private func rebuildGraphs(_ shown: [(id: String, label: String)], stored: [String: UsageLog.Series]) {
-        graphs.arrangedSubviews.forEach {
-            graphs.removeArrangedSubview($0)
-            $0.removeFromSuperview()
-        }
-        cards = []
-        if shown.isEmpty {
-            let empty = NSTextField(wrappingLabelWithString: "Pick a chip and its graph shows up here.")
-            empty.font = .systemFont(ofSize: 13)
-            empty.textColor = .secondaryLabelColor
-            graphs.addArrangedSubview(empty)
-            return
-        }
-        for item in shown {
-            let title = NSTextField(labelWithString: item.label)
-            title.font = .systemFont(ofSize: 13, weight: .semibold)
-            title.textColor = .labelColor
-            graphs.addArrangedSubview(title)
+    override var intrinsicContentSize: NSSize {
+        NSSize(width: NSView.noIntrinsicMetric, height: max(lastHeight, 30))
+    }
 
-            let timeline = UsageGraphView()
-            timeline.translatesAutoresizingMaskIntoConstraints = false
-            timeline.heightAnchor.constraint(equalToConstant: 150).isActive = true
-            graphs.addArrangedSubview(timeline)
-            timeline.widthAnchor.constraint(equalTo: graphs.widthAnchor).isActive = true
-
-            let chip = chips.first { $0.id == item.id }
-            let series = stored[item.id]
-            let label = series?.label ?? item.label
-            let hasClock = series?.points.contains { $0.r != nil } ?? false
-            let isSession = chip?.windowTag == "5h" || label.hasSuffix("5h")
-            var windows: UsageGraphView?
-            if isSession && hasClock {
-                let caption = NSTextField(wrappingLabelWithString: spanIsDay
-                    ? "5h windows in the last day, from the start. Each window has its own color. The newest is the strong line."
-                    : "The latest 5h windows, from the start. Each window has its own color. The newest is the strong line.")
-                caption.font = .systemFont(ofSize: 12, weight: .medium)
-                caption.textColor = .secondaryLabelColor
-                caption.preferredMaxLayoutWidth = 640
-                graphs.addArrangedSubview(caption)
-                let pace = UsageGraphView()
-                pace.translatesAutoresizingMaskIntoConstraints = false
-                pace.heightAnchor.constraint(equalToConstant: 120).isActive = true
-                graphs.addArrangedSubview(pace)
-                pace.widthAnchor.constraint(equalTo: graphs.widthAnchor).isActive = true
-                windows = pace
-            }
-            cards.append(Card(id: item.id, timeline: timeline, windows: windows))
-        }
+    override func setFrameSize(_ newSize: NSSize) {
+        let changed = abs(newSize.width - bounds.width) > 0.5
+        super.setFrameSize(newSize)
+        if changed { needsLayout = true }
     }
 }
 
 struct UsagePlot {
     struct Run {
+        enum Style {
+            case line
+            case guide
+            case projection
+        }
+
         var points: [(x: CGFloat, y: CGFloat)]
         var emphasis: CGFloat
-        /// Same window, same color, on the day graph and the overlay. Nil stays blue.
         var tint: Int?
+        var style: Style = .line
     }
 
     static func color(tint: Int?) -> NSColor {
@@ -250,40 +318,18 @@ struct UsagePlot {
 
     var runs: [Run]
     var xMarks: [(x: CGFloat, title: String)]
+    var nowX: CGFloat? = nil
 
-    static func timeline(_ samples: [UsageLog.Sample], span: TimeInterval, now: Date) -> UsagePlot {
-        let end = now.timeIntervalSince1970
-        let start = end - span
-        let marks = span <= day ? hourMarks(start: start, end: end) : dayMarks(start: start, end: end)
-        var plot = UsagePlot(runs: [], xMarks: marks)
-        for run in UsageLog.runs(samples) {
-            let visible = run.filter { $0.t >= start - 60 }
-            guard !visible.isEmpty else { continue }
-            let points = visible.map { sample in
-                (x: CGFloat((sample.t - start) / span), y: CGFloat(min(max(sample.p, 0), 100) / 100))
-            }
-            let reset = visible.compactMap(\.r).max()
-            let slot = reset.map { Int(($0 / (5 * 3600)).rounded()) }
-            plot.runs.append(Run(points: points, emphasis: 1, tint: slot))
-        }
-        return plot
-    }
-
-    static func sessionWindows(_ runs: [[UsageLog.Sample]], since: Date?) -> UsagePlot {
+    /// Last few 5h sittings, lined up from the start of each window.
+    static func sessionWindows(_ runs: [[UsageLog.Sample]]) -> UsagePlot {
         let length: TimeInterval = 5 * 3600
-        let filtered: [[UsageLog.Sample]]
-        if let since {
-            let t = since.timeIntervalSince1970
-            filtered = runs.filter { run in run.contains { $0.t >= t } }
-        } else {
-            filtered = runs
-        }
-        let recent = Array(filtered.suffix(8))
-        var plot = UsagePlot(runs: [], xMarks: [
-            (0, "0h"),
-            (0.5, "2.5h"),
-            (1, "5h"),
-        ])
+        let recent = Array(runs.suffix(8))
+        var plot = UsagePlot(
+            runs: [
+                Run(points: [(0, 0), (1, 1)], emphasis: 1, tint: nil, style: .guide),
+            ],
+            xMarks: [(0, "0h"), (0.5, "2.5h"), (1, "5h")]
+        )
         for (index, run) in recent.enumerated() {
             let newest = index == recent.count - 1
             var points: [(x: CGFloat, y: CGFloat)] = []
@@ -296,31 +342,71 @@ struct UsagePlot {
             guard !points.isEmpty else { continue }
             let reset = run.compactMap(\.r).max() ?? 0
             let slot = Int((reset / length).rounded())
-            plot.runs.append(Run(points: points, emphasis: newest ? 1 : 0.5, tint: slot))
+            plot.runs.append(Run(points: points, emphasis: newest ? 1 : 0.4, tint: slot))
         }
         return plot
     }
 
-    private static func hourMarks(start: TimeInterval, end: TimeInterval) -> [(x: CGFloat, title: String)] {
-        var marks: [(x: CGFloat, title: String)] = []
-        let calendar = Calendar.current
-        let formatter = DateFormatter()
-        formatter.setLocalizedDateFormatFromTemplate("j")
-        let span = end - start
-        guard span > 0, var cursor = calendar.date(bySettingHour: 0, minute: 0, second: 0, of: Date(timeIntervalSince1970: start)) else {
-            return marks
+    /// One billing window, now on the right of elapsed time, projection to the reset.
+    static func billingWindow(_ samples: [UsageLog.Sample], chip: Chip, now: Date = Date()) -> UsagePlot {
+        let window = chip.windowSeconds
+            ?? (chip.id == LeftoverBanner.grokBotID ? 7 * 24 * 3600 : UsageLog.horizon)
+        let nowT = now.timeIntervalSince1970
+        let resetT = chip.resetAt?.timeIntervalSince1970 ?? (samples.last?.r ?? (nowT + window))
+        let start = resetT - window
+        let span = max(resetT - start, 1)
+        let marks = window <= 8 * day
+            ? dayMarks(start: start, end: resetT)
+            : dayMarks(start: start, end: resetT)
+        var plot = UsagePlot(
+            runs: [
+                Run(points: [(0, 0), (1, 1)], emphasis: 1, tint: nil, style: .guide),
+            ],
+            xMarks: marks,
+            nowX: CGFloat((nowT - start) / span)
+        )
+        let visible = samples.filter { $0.t >= start - 60 && $0.t <= resetT + 60 }
+        if !visible.isEmpty {
+            let points = visible.map { sample in
+                (
+                    x: CGFloat((sample.t - start) / span),
+                    y: CGFloat(min(max(sample.p, 0), 100) / 100)
+                )
+            }
+            plot.runs.append(Run(points: points, emphasis: 1, tint: nil))
+            if let projection = projection(chip: chip, samples: samples, start: start, span: span, now: now) {
+                plot.runs.append(Run(points: projection, emphasis: 1, tint: nil, style: .projection))
+            }
         }
-        while cursor.timeIntervalSince1970 < start {
-            guard let next = calendar.date(byAdding: .hour, value: 4, to: cursor) else { return marks }
-            cursor = next
+        return plot
+    }
+
+    private static func projection(
+        chip: Chip,
+        samples: [UsageLog.Sample],
+        start: TimeInterval,
+        span: TimeInterval,
+        now: Date
+    ) -> [(x: CGFloat, y: CGFloat)]? {
+        guard let remaining = chip.remaining, remaining > 0, let reset = chip.resetAt else { return nil }
+        let nowT = now.timeIntervalSince1970
+        let resetT = reset.timeIntervalSince1970
+        guard let run = UsageLog.runs(samples).last, let end = run.last,
+              UsageLog.sameReset(end.r, resetT)
+        else { return nil }
+        let lookback = LeftoverBanner.grokBotLookback(remaining: remaining)
+        let recent = run.filter { sample in
+            let age = nowT - sample.t
+            return age >= 0 && age <= lookback
         }
-        while cursor.timeIntervalSince1970 <= end {
-            let t = cursor.timeIntervalSince1970
-            marks.append((x: CGFloat((t - start) / span), title: formatter.string(from: cursor)))
-            guard let next = calendar.date(byAdding: .hour, value: 4, to: cursor) else { break }
-            cursor = next
-        }
-        return marks
+        guard let oldest = recent.first else { return nil }
+        let measured = nowT - oldest.t
+        guard measured >= LeftoverBanner.grokBotMinSpan else { return nil }
+        let used = min(max(chip.percent, 0), 100)
+        let landed = min(max(used + ((used - oldest.p) / measured) * remaining, 0), 100)
+        let x0 = CGFloat((nowT - start) / span)
+        let y0 = CGFloat(used / 100)
+        return [(x0, y0), (1, CGFloat(landed / 100))]
     }
 
     private static func dayMarks(start: TimeInterval, end: TimeInterval) -> [(x: CGFloat, title: String)] {
@@ -330,12 +416,14 @@ struct UsagePlot {
         let formatter = DateFormatter()
         formatter.setLocalizedDateFormatFromTemplate("EE")
         let span = end - start
+        guard span > 0 else { return marks }
+        let step = span > 10 * UsagePlot.day ? 5 : 1
         while day.timeIntervalSince1970 < end {
             let t = day.timeIntervalSince1970
             if t >= start {
                 marks.append((x: CGFloat((t - start) / span), title: formatter.string(from: day)))
             }
-            guard let next = calendar.date(byAdding: .day, value: 1, to: day) else { break }
+            guard let next = calendar.date(byAdding: .day, value: step, to: day) else { break }
             day = next
         }
         return marks
@@ -350,17 +438,24 @@ final class UsageGraphView: NSView {
     override var isFlipped: Bool { true }
 
     override func draw(_ dirtyRect: NSRect) {
-        let plotRect = bounds.insetBy(dx: 0, dy: 0)
-        let left: CGFloat = 32
-        let bottom: CGFloat = 18
+        let plotRect = bounds
+        let left: CGFloat = 40
+        let bottom: CGFloat = 20
         let top: CGFloat = 8
-        let right: CGFloat = 8
+        let right: CGFloat = 10
         let area = NSRect(
             x: plotRect.minX + left,
             y: plotRect.minY + top,
             width: max(1, plotRect.width - left - right),
             height: max(1, plotRect.height - top - bottom)
         )
+
+        func spot(_ point: (x: CGFloat, y: CGFloat)) -> NSPoint {
+            NSPoint(
+                x: area.minX + area.width * min(max(point.x, 0), 1),
+                y: area.maxY - area.height * min(max(point.y, 0), 1)
+            )
+        }
 
         NSColor.quaternaryLabelColor.setStroke()
         for fraction in [0.0, 0.5, 1.0] as [CGFloat] {
@@ -372,11 +467,21 @@ final class UsageGraphView: NSView {
             line.stroke()
         }
 
+        if let nowX = plot.nowX, nowX >= 0, nowX <= 1 {
+            let x = area.minX + area.width * nowX
+            let line = NSBezierPath()
+            line.move(to: NSPoint(x: x, y: area.minY))
+            line.line(to: NSPoint(x: x, y: area.maxY))
+            line.lineWidth = 1
+            NSColor.tertiaryLabelColor.setStroke()
+            line.stroke()
+        }
+
         let yAttrs: [NSAttributedString.Key: Any] = [
             .font: NSFont.systemFont(ofSize: 10),
             .foregroundColor: NSColor.secondaryLabelColor,
         ]
-        for (fraction, title) in [(1.0, "100"), (0.5, "50"), (0.0, "0")] as [(CGFloat, String)] {
+        for (fraction, title) in [(1.0, "100%"), (0.5, "50%"), (0.0, "0%")] as [(CGFloat, String)] {
             let y = area.maxY - area.height * fraction
             (title as NSString).draw(at: NSPoint(x: 0, y: y - 6), withAttributes: yAttrs)
         }
@@ -389,39 +494,69 @@ final class UsageGraphView: NSView {
             let x = area.minX + area.width * min(max(mark.x, 0), 1)
             let title = mark.title as NSString
             let size = title.size(withAttributes: xAttrs)
-            title.draw(at: NSPoint(x: x - size.width / 2, y: area.maxY + 3), withAttributes: xAttrs)
+            title.draw(at: NSPoint(x: x - size.width / 2, y: area.maxY + 4), withAttributes: xAttrs)
         }
 
-        for run in plot.runs {
-            let path = NSBezierPath()
-            var started = false
-            for point in run.points {
-                let spot = NSPoint(
-                    x: area.minX + area.width * min(max(point.x, 0), 1),
-                    y: area.maxY - area.height * min(max(point.y, 0), 1)
-                )
-                if started {
-                    path.line(to: spot)
-                } else {
-                    path.move(to: spot)
-                    started = true
-                }
-            }
+        for run in plot.runs where run.style == .guide {
+            stroke(run, spot: spot, dashed: [4, 4], width: 1.2, color: NSColor.secondaryLabelColor)
+        }
+
+        for run in plot.runs where run.style == .line {
             let color = UsagePlot.color(tint: run.tint)
-            let alpha: CGFloat = run.tint == nil ? run.emphasis : 1
-            color.withAlphaComponent(alpha).setStroke()
-            path.lineWidth = run.emphasis > 0.9 ? 2.5 : 1.75
-            path.lineJoinStyle = .round
-            path.stroke()
+            if run.emphasis > 0.9, run.points.count >= 2 {
+                let fill = NSBezierPath()
+                fill.move(to: spot(run.points[0]))
+                for point in run.points.dropFirst() {
+                    fill.line(to: spot(point))
+                }
+                var last = run.points[run.points.count - 1]
+                last.y = 0
+                fill.line(to: spot(last))
+                var first = run.points[0]
+                first.y = 0
+                fill.line(to: spot(first))
+                fill.close()
+                color.withAlphaComponent(0.12).setFill()
+                fill.fill()
+            }
+            stroke(run, spot: spot, dashed: [], width: run.emphasis > 0.9 ? 2.5 : 1.5, color: color)
             if run.points.count == 1 {
-                let point = run.points[0]
-                let spot = NSPoint(
-                    x: area.minX + area.width * min(max(point.x, 0), 1),
-                    y: area.maxY - area.height * min(max(point.y, 0), 1)
-                )
-                color.withAlphaComponent(alpha).setFill()
-                NSBezierPath(ovalIn: NSRect(x: spot.x - 2.5, y: spot.y - 2.5, width: 5, height: 5)).fill()
+                let p = spot(run.points[0])
+                color.withAlphaComponent(run.emphasis).setFill()
+                NSBezierPath(ovalIn: NSRect(x: p.x - 2.5, y: p.y - 2.5, width: 5, height: 5)).fill()
             }
         }
+
+        for run in plot.runs where run.style == .projection {
+            stroke(run, spot: spot, dashed: [5, 4], width: 1.8, color: .systemPink)
+        }
+    }
+
+    private func stroke(
+        _ run: UsagePlot.Run,
+        spot: ((x: CGFloat, y: CGFloat)) -> NSPoint,
+        dashed: [CGFloat],
+        width: CGFloat,
+        color: NSColor
+    ) {
+        let path = NSBezierPath()
+        var started = false
+        for point in run.points {
+            let p = spot(point)
+            if started {
+                path.line(to: p)
+            } else {
+                path.move(to: p)
+                started = true
+            }
+        }
+        color.withAlphaComponent(run.style == .line ? run.emphasis : 1).setStroke()
+        path.lineWidth = width
+        path.lineJoinStyle = .round
+        path.lineCapStyle = .round
+        if !dashed.isEmpty {
+            path.setLineDash(dashed, count: dashed.count, phase: 0)
+        }
+        path.stroke()
     }
 }

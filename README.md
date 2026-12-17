@@ -79,7 +79,7 @@ The face in the menu bar is the control for the strip.
 - **Pin Touch Bar** is on unless you turn it off. It puts the strip back after you switch apps.
 - **Refresh** asks TokenTracker again.
 - **Open TokenTracker Limits** opens TokenTracker.
-- **Insights…** draws those chips over the last day, or the last week.
+- **Insights…** opens one chip: 5-hour sittings, or the week for GrokBot.
 - **Settings…** has Launch at Login, the Touch Bar, and what happens when one tool’s windows are missing.
 - **Quit TokenBar**.
 
