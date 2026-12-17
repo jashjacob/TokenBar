@@ -14,6 +14,10 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     private let about = AboutSettingsPane()
     private var touchBar: TouchBarController?
     private var visible = false
+    private var lastChips: [Chip] = []
+    private var lastToday: TodayUsage?
+    private var lastOffline = true
+    private var lastError: String?
 
     var isOpen: Bool { visible }
     private var onRefresh: (Bool) -> Void = { _ in }
@@ -31,6 +35,10 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     }
 
     func update(chips: [Chip], today: TodayUsage?, offline: Bool, error: String?) {
+        lastChips = chips
+        lastToday = today
+        lastOffline = offline
+        lastError = error
         var tracker = ChipSources.names(chips.filter { $0.source == .tokenTracker })
         if today != nil { tracker.insert("Today", at: 0) }
         let fallback = chips.filter { $0.source == .fallback }.map(\.fallbackPill)
@@ -40,6 +48,10 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         general.apply(offline: offline, error: error)
         touch.apply(bounce: touchBar?.bounceStripBot ?? false, leftovers: leftovers)
         sources.apply(fallbacks: ChipPreferences.fallbacksEnabled, tracker: tracker, fallback: fallback)
+    }
+
+    func showLast() {
+        show(chips: lastChips, today: lastToday, offline: lastOffline, error: lastError)
     }
 
     func show(chips: [Chip], today: TodayUsage?, offline: Bool, error: String?) {
@@ -130,7 +142,9 @@ private final class SettingsRootController: NSViewController {
     private let detail = NSView()
 
     override func loadView() {
-        let header = SettingsChrome.header()
+        let switcher = WindowSwitchBar(selected: .settings)
+        switcher.onInsights = { InsightsWindow.shared.showLast() }
+        let header = SettingsChrome.header(switcher: switcher)
         pills.titles = panes.map(\.title)
         pills.onPick = { [weak self] index in
             self?.select(index)
@@ -521,7 +535,7 @@ private final class AboutSettingsPane: NSViewController {
 }
 
 enum SettingsChrome {
-    static func header(badge: String? = nil) -> NSView {
+    static func header(badge: String? = nil, switcher: NSView? = nil) -> NSView {
         let icon = NSImageView()
         icon.image = StripBotView.logoImage(size: 64)
         icon.imageScaling = .scaleProportionallyUpOrDown
@@ -534,7 +548,10 @@ enum SettingsChrome {
         let version = OutlinePill(text: badge ?? "v\(AppInfo.version)")
         let spacer = NSView()
         spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let row = NSStackView(views: [icon, name, spacer, version])
+        var views: [NSView] = [icon, name, spacer]
+        if let switcher { views.append(switcher) }
+        views.append(version)
+        let row = NSStackView(views: views)
         row.orientation = .horizontal
         row.alignment = .centerY
         row.spacing = 8
@@ -719,6 +736,46 @@ final class OutlinePill: NSView {
         .font: NSFont.systemFont(ofSize: 11, weight: .semibold),
         .foregroundColor: NSColor.secondaryLabelColor,
     ]
+}
+
+final class WindowSwitchBar: NSView {
+    enum Kind {
+        case settings
+        case insights
+    }
+
+    var onSettings: () -> Void = {}
+    var onInsights: () -> Void = {}
+
+    init(selected: Kind) {
+        super.init(frame: .zero)
+        let settings = CapsuleButton(title: "Settings")
+        settings.isOn = selected == .settings
+        settings.target = self
+        settings.action = #selector(settingsClicked)
+        let insights = CapsuleButton(title: "Insights")
+        insights.isOn = selected == .insights
+        insights.target = self
+        insights.action = #selector(insightsClicked)
+        let row = NSStackView(views: [settings, insights])
+        row.orientation = .horizontal
+        row.alignment = .centerY
+        row.spacing = 8
+        row.translatesAutoresizingMaskIntoConstraints = false
+        addSubview(row)
+        NSLayoutConstraint.activate([
+            row.topAnchor.constraint(equalTo: topAnchor),
+            row.leadingAnchor.constraint(equalTo: leadingAnchor),
+            row.trailingAnchor.constraint(equalTo: trailingAnchor),
+            row.bottomAnchor.constraint(equalTo: bottomAnchor),
+        ])
+        translatesAutoresizingMaskIntoConstraints = false
+    }
+
+    required init?(coder: NSCoder) { nil }
+
+    @objc private func settingsClicked() { onSettings() }
+    @objc private func insightsClicked() { onInsights() }
 }
 
 private final class PillBar: NSView {

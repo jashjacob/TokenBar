@@ -30,14 +30,21 @@ final class InsightsWindow: NSObject, NSWindowDelegate {
     private var window: NSWindow?
     private let root = InsightsRootController()
     private var visible = false
+    private var lastChips: [Chip] = []
 
     var isOpen: Bool { visible }
 
     func update(chips: [Chip]) {
+        lastChips = chips
         root.apply(chips: chips)
     }
 
+    func showLast() {
+        show(chips: lastChips)
+    }
+
     func show(chips: [Chip]) {
+        lastChips = chips
         if window == nil {
             window = makeWindow()
             window?.center()
@@ -79,7 +86,9 @@ private final class InsightsRootController: NSViewController {
     private let pane = InsightsPane()
 
     override func loadView() {
-        let header = SettingsChrome.header(badge: "Insights")
+        let switcher = WindowSwitchBar(selected: .insights)
+        switcher.onSettings = { SettingsWindow.shared.showLast() }
+        let header = SettingsChrome.header(switcher: switcher)
         header.translatesAutoresizingMaskIntoConstraints = false
         pane.view.translatesAutoresizingMaskIntoConstraints = false
         addChild(pane)
