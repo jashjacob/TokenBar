@@ -128,7 +128,7 @@ enum CommandCodeFallback {
         if let fiveHour, let chip = chip(from: fiveHour, id: "commandCode.primary_window", label: "CmdCode 5h", windowSeconds: 5 * 3600) {
             chips.append(chip)
         }
-        if let weekly, let chip = chip(from: weekly, id: "commandCode.secondary_window", label: "CmdCode wk", windowSeconds: 7 * 24 * 3600) {
+        if let weekly, let chip = chip(from: weekly, id: "commandCode.secondary_window", label: "CmdCode 7d", windowSeconds: 7 * 24 * 3600) {
             chips.append(chip)
         }
         if let monthly = monthlyChip(body, fiveHour: fiveHour, weekly: weekly, subscription: subscription) {

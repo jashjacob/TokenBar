@@ -67,7 +67,7 @@ enum OpenCodeFallback {
         let usage = body["usage"] as? [String: Any]
         let specs: [(String, String, String, Double)] = [
             ("opencodeGo.primary_window", "OpenCode 5h", "rolling", 5 * 3600),
-            ("opencodeGo.secondary_window", "OpenCode wk", "weekly", 7 * 24 * 3600),
+            ("opencodeGo.secondary_window", "OpenCode 7d", "weekly", 7 * 24 * 3600),
             ("opencodeGo.tertiary_window", "OpenCode mo", "monthly", 30 * 24 * 3600),
         ]
         let legacyKeys = ["rolling": "rollingUsage", "weekly": "weeklyUsage", "monthly": "monthlyUsage"]

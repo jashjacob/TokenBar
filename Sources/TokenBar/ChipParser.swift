@@ -67,12 +67,12 @@ enum ChipParser {
         ]),
         ProviderSpec(jsonKey: "opencodeGo", includeSecondary: true, windows: [
             WindowSpec(jsonKey: "primary_window", label: "OpenCode 5h", utilizationKeys: ["used_percent"], resetKeys: ["reset_at"]),
-            WindowSpec(jsonKey: "secondary_window", label: "OpenCode wk", utilizationKeys: ["used_percent"], resetKeys: ["reset_at"]),
+            WindowSpec(jsonKey: "secondary_window", label: "OpenCode 7d", utilizationKeys: ["used_percent"], resetKeys: ["reset_at"]),
             WindowSpec(jsonKey: "tertiary_window", label: "OpenCode mo", utilizationKeys: ["used_percent"], resetKeys: ["reset_at"]),
         ]),
         ProviderSpec(jsonKey: "commandCode", includeSecondary: true, windows: [
             WindowSpec(jsonKey: "primary_window", label: "CmdCode 5h", utilizationKeys: ["used_percent"], resetKeys: ["reset_at"]),
-            WindowSpec(jsonKey: "secondary_window", label: "CmdCode wk", utilizationKeys: ["used_percent"], resetKeys: ["reset_at"]),
+            WindowSpec(jsonKey: "secondary_window", label: "CmdCode 7d", utilizationKeys: ["used_percent"], resetKeys: ["reset_at"]),
             WindowSpec(jsonKey: "tertiary_window", label: "CmdCode mo", utilizationKeys: ["used_percent"], resetKeys: ["reset_at"]),
         ]),
         ProviderSpec(jsonKey: "qoder", includeSecondary: true, windows: [

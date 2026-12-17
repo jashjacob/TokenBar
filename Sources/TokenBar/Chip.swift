@@ -111,8 +111,7 @@ struct Chip: Equatable, Identifiable {
     static func heldOffReason(_ id: String, among chips: [Chip]) -> String? {
         switch holdingWindow(id, among: chips)?.windowTag {
         case "mo": return "monthly"
-        case "wk": return "weekly"
-        case "7d": return "7-day"
+        case "wk", "7d": return "7-day"
         default: return nil
         }
     }
@@ -155,10 +154,11 @@ struct Chip: Equatable, Identifiable {
         }
     }
 
-    /// "5h", "7d", "wk", "mo" when the label ends with a window tag.
+    /// "5h", "7d", or "mo" when the label ends with a window tag.
+    /// `wk` is the same window as `7d`; the strip prints 7d.
     var windowTag: String? {
         for tag in ["5h", "7d", "wk", "mo"] where label.hasSuffix(tag) {
-            return tag
+            return tag == "wk" ? "7d" : tag
         }
         return nil
     }
