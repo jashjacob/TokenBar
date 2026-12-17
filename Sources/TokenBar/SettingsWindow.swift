@@ -3,23 +3,21 @@ import ServiceManagement
 
 /// One settings window. The menu stays the live control for the Touch Bar.
 @MainActor
-final class SettingsWindow: NSObject, NSWindowDelegate {
+final class SettingsWindow: NSObject {
     static let shared = SettingsWindow()
 
-    private var window: NSWindow?
     private let root = SettingsRootController()
     private let general = GeneralSettingsPane()
     private let touch = TouchBarSettingsPane()
     private let sources = SourcesSettingsPane()
     private let about = AboutSettingsPane()
     private var touchBar: TouchBarController?
-    private var visible = false
     private var lastChips: [Chip] = []
     private var lastToday: TodayUsage?
     private var lastOffline = true
     private var lastError: String?
+    private var prepared = false
 
-    var isOpen: Bool { visible }
     private var onRefresh: (Bool) -> Void = { _ in }
     private var onVisibilityChange: () -> Void = {}
 
@@ -55,18 +53,15 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
     }
 
     func show(chips: [Chip], today: TodayUsage?, offline: Bool, error: String?) {
-        if window == nil {
-            window = makeWindow()
-            window?.center()
-        }
-        visible = true
+        prepare()
         update(chips: chips, today: today, offline: offline, error: error)
-        AppWindows.present(window!)
-    }
-
-    func windowWillClose(_ notification: Notification) {
-        visible = false
-        AppWindows.dismissIfIdle()
+        AppWindows.show(
+            .settings,
+            content: root,
+            title: "Settings",
+            size: NSSize(width: 720, height: 500),
+            minSize: NSSize(width: 640, height: 440)
+        )
     }
 
     private func wire() {
@@ -106,7 +101,9 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
         }
     }
 
-    private func makeWindow() -> NSWindow {
+    private func prepare() {
+        guard !prepared else { return }
+        prepared = true
         root.panes = [
             ("General", general),
             ("Touch Bar", touch),
@@ -114,23 +111,6 @@ final class SettingsWindow: NSObject, NSWindowDelegate {
             ("About", about),
         ]
         root.preferredContentSize = NSSize(width: 720, height: 500)
-        let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 720, height: 500),
-            styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
-            backing: .buffered,
-            defer: false
-        )
-        window.title = "Settings"
-        window.titleVisibility = .hidden
-        window.titlebarAppearsTransparent = true
-        window.titlebarSeparatorStyle = .none
-        window.isMovableByWindowBackground = true
-        window.minSize = NSSize(width: 640, height: 440)
-        window.contentViewController = root
-        window.setContentSize(NSSize(width: 720, height: 500))
-        window.isReleasedWhenClosed = false
-        window.delegate = self
-        return window
     }
 }
 
