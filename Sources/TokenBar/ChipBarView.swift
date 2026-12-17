@@ -161,8 +161,13 @@ final class ChipBarView: NSButton {
 
     /// Name (truncated) + tag on the left, countdown on the right. Time stays;
     /// the name yields first, then the countdown shortens to `5h` / `3d`.
-    /// Full name if it fits; CmdCode/OpenCode become CC/OC. Claude and friends stay whole.
+    /// Gemini when the chip was given the room, otherwise Gm.
+    /// CmdCode/OpenCode become CC/OC only after the full name no longer fits.
     private static func name(for chip: Chip, budget: CGFloat, attrs: [NSAttributedString.Key: Any]) -> NSString {
+        if let roomy = chip.roomyName {
+            let long = roomy as NSString
+            if long.size(withAttributes: attrs).width <= budget { return long }
+        }
         let full = chip.shortName as NSString
         if full.size(withAttributes: attrs).width <= budget { return full }
         if let compact = chip.compactName { return compact as NSString }

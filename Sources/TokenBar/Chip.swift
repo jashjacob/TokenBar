@@ -178,6 +178,11 @@ struct Chip: Equatable, Identifiable {
         Int(percent.rounded(.toNearestOrEven))
     }
 
+    /// Longer name on the strip when the row has room. The menu keeps `Gm`.
+    var roomyName: String? {
+        shortName == "Gm" ? "Gemini" : nil
+    }
+
     /// Used when the strip is crowded (`CmdCode` → `CC`, `OpenCode` → `OC`).
     var compactName: String? {
         switch shortName {

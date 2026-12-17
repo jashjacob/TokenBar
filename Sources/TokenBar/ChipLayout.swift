@@ -199,8 +199,15 @@ enum ChipLayout {
         contentWidth(for: chip, abbrevNames: compact, compactTime: compact)
     }
 
-    static func contentWidth(for chip: Chip, abbrevNames: Bool, compactTime: Bool) -> CGFloat {
-        let name = (abbrevNames ? chip.compactName : nil) ?? chip.shortName
+    static func contentWidth(for chip: Chip, abbrevNames: Bool, compactTime: Bool, roomyNames: Bool = false) -> CGFloat {
+        let name: String
+        if abbrevNames, let compact = chip.compactName {
+            name = compact
+        } else if roomyNames, let roomy = chip.roomyName {
+            name = roomy
+        } else {
+            name = chip.shortName
+        }
         let nameW = (name as NSString).size(withAttributes: [
             .font: NSFont.systemFont(ofSize: 10, weight: .semibold),
         ]).width
@@ -231,8 +238,8 @@ enum ChipLayout {
 
     /// Hug each chip's text. OpenCode and Command Code stay whole unless GrokBot
     /// is on a crowded strip, where they become OC and CC. Countdowns shorten
-    /// only after that. Claude, Codex, and Grok keep their full names.
-    static func sized(_ chips: [Chip], budget: CGFloat) -> [String: CGFloat] {
+    /// only after that. `Gm` spells out as Gemini when the row still has room.
+    static func sized(_ chips: [Chip], budget: CGFloat, spacing: CGFloat = spacing) -> [String: CGFloat] {
         guard !chips.isEmpty else { return [:] }
         let maxExtra: CGFloat
         switch chips.count {
@@ -245,20 +252,48 @@ enum ChipLayout {
         let shortNames = grokBotOn
             ? pack(chips, budget: budget, abbrevNames: true, compactTime: false, maxExtra: 0)
             : nil
+        let chosen: [String: CGFloat]
         if let full {
             let spare = budget - full.values.reduce(0, +)
-            if grokBotOn, spare < 40, let shortNames { return shortNames }
-            return full
+            if grokBotOn, spare < 40, let shortNames {
+                chosen = shortNames
+            } else {
+                chosen = full
+            }
+        } else if let shortNames {
+            chosen = shortNames
+        } else if let fitted = pack(chips, budget: budget, abbrevNames: grokBotOn, compactTime: true, maxExtra: 0) {
+            chosen = fitted
+        } else {
+            var out: [String: CGFloat] = [:]
+            for chip in chips {
+                out[chip.id] = contentWidth(for: chip, abbrevNames: grokBotOn, compactTime: true)
+            }
+            chosen = out
         }
-        if let shortNames { return shortNames }
-        if let fitted = pack(chips, budget: budget, abbrevNames: grokBotOn, compactTime: true, maxExtra: 0) {
-            return fitted
+        return spellOut(chips, widths: chosen, budget: budget, spacing: spacing)
+    }
+
+    /// `Gm` becomes Gemini, left to right, while the row still fits.
+    private static func spellOut(
+        _ chips: [Chip],
+        widths: [String: CGFloat],
+        budget: CGFloat,
+        spacing: CGFloat
+    ) -> [String: CGFloat] {
+        var widths = widths
+        let gaps = CGFloat(max(0, chips.count - 1)) * spacing
+        var spare = budget - widths.values.reduce(0, +) - gaps
+        guard spare > 1 else { return widths }
+        for chip in chips where chip.roomyName != nil {
+            let full = contentWidth(for: chip, abbrevNames: false, compactTime: false, roomyNames: true)
+            let have = widths[chip.id] ?? 0
+            let need = full - have
+            guard need > 0.5, spare + 0.5 >= need else { continue }
+            widths[chip.id] = full
+            spare -= need
         }
-        var out: [String: CGFloat] = [:]
-        for chip in chips {
-            out[chip.id] = contentWidth(for: chip, abbrevNames: grokBotOn, compactTime: true)
-        }
-        return out
+        return widths
     }
 
     private static func pack(
@@ -266,9 +301,12 @@ enum ChipLayout {
         budget: CGFloat,
         abbrevNames: Bool,
         compactTime: Bool,
+        roomyNames: Bool = false,
         maxExtra: CGFloat
     ) -> [String: CGFloat]? {
-        let tights = chips.map { contentWidth(for: $0, abbrevNames: abbrevNames, compactTime: compactTime) }
+        let tights = chips.map {
+            contentWidth(for: $0, abbrevNames: abbrevNames, compactTime: compactTime, roomyNames: roomyNames)
+        }
         let total = tights.reduce(0, +)
         guard total <= budget else { return nil }
         let extra = min(maxExtra, (budget - total) / CGFloat(chips.count))

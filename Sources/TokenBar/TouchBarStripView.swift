@@ -29,6 +29,7 @@ final class TouchBarStripView: NSView {
     private var rowMoved = false
     private var laidOutIDs: [String] = []
     private var loggedHidden = -1
+    private var loggedSpelled: [String]?
     /// A reorder in progress. Core Animation moves the cached chips.
     private var trade: Trade?
     private var tradeGeneration = 0
@@ -366,6 +367,21 @@ final class TouchBarStripView: NSView {
                 Log.line("strip fits")
             } else {
                 Log.line("strip scrolls, \(hiddenNames.count) past the right edge: \(hiddenNames.joined(separator: ", "))")
+            }
+        }
+        let spelled = chips.filter { chip in
+            guard chip.roomyName != nil else { return false }
+            let wide = ChipLayout.contentWidth(for: chip, abbrevNames: false, compactTime: false, roomyNames: true)
+            return (widths[chip.id] ?? 0) + 0.5 >= wide
+        }.map(\.label)
+        if chips.contains(where: { $0.roomyName != nil }), spelled != loggedSpelled {
+            loggedSpelled = spelled
+            if spelled.isEmpty {
+                let gaps = CGFloat(max(0, chips.count - 1)) * spacing
+                let spare = clipW - widths.values.reduce(0, +) - gaps
+                Log.line("strip names stay short, \(Int(spare.rounded()))pt free")
+            } else {
+                Log.line("strip names spelled out: \(spelled.joined(separator: ", "))")
             }
         }
     }
