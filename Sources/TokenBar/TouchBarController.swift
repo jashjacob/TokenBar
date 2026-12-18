@@ -802,6 +802,7 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
 
     private func presentBanner(_ text: String, tone: BannerTone, generation: Int? = nil, attempt: Int = 0) {
         let generation = generation ?? {
+            dropPending(except: tone)
             bannerGeneration += 1
             return bannerGeneration
         }()
@@ -834,12 +835,22 @@ final class TouchBarController: NSObject, NSTouchBarDelegate {
     private func dropBanner() {
         bannerGeneration += 1
         bannerCommit = nil
-        pacePending = false
-        paceChoice = nil
-        leftoverPending = false
-        leftoverChoice = nil
-        renewalSentence = nil
+        dropPending(except: nil)
         resetNotice = nil
+    }
+
+    /// A new banner invalidates retries of the previous one. Keep this tone's
+    /// pending so leftover/pace still commit when the strip is ready.
+    private func dropPending(except tone: BannerTone?) {
+        if tone != .pace {
+            pacePending = false
+            paceChoice = nil
+        }
+        if tone != .leftover {
+            leftoverPending = false
+            leftoverChoice = nil
+            renewalSentence = nil
+        }
     }
 }
 
