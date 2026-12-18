@@ -85,6 +85,9 @@ final class InsightsPane: NSViewController {
             stack.bottomAnchor.constraint(equalTo: root.bottomAnchor, constant: -22),
         ])
         view = root
+        if !chips.isEmpty {
+            reload(keepSelection: selectedID != nil)
+        }
     }
 
     func apply(chips: [Chip]) {
