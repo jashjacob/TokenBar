@@ -248,13 +248,14 @@ enum ChipLayout {
         default: maxExtra = 0
         }
         let grokBotOn = chips.contains { $0.shortName == "GrokBot" }
-        let full = pack(chips, budget: budget, abbrevNames: false, compactTime: false, maxExtra: maxExtra)
+        let gaps = CGFloat(max(0, chips.count - 1)) * spacing
+        let full = pack(chips, budget: budget, spacing: spacing, abbrevNames: false, compactTime: false, maxExtra: maxExtra)
         let shortNames = grokBotOn
-            ? pack(chips, budget: budget, abbrevNames: true, compactTime: false, maxExtra: 0)
+            ? pack(chips, budget: budget, spacing: spacing, abbrevNames: true, compactTime: false, maxExtra: 0)
             : nil
         let chosen: [String: CGFloat]
         if let full {
-            let spare = budget - full.values.reduce(0, +)
+            let spare = budget - full.values.reduce(0, +) - gaps
             if grokBotOn, spare < 40, let shortNames {
                 chosen = shortNames
             } else {
@@ -262,7 +263,7 @@ enum ChipLayout {
             }
         } else if let shortNames {
             chosen = shortNames
-        } else if let fitted = pack(chips, budget: budget, abbrevNames: grokBotOn, compactTime: true, maxExtra: 0) {
+        } else if let fitted = pack(chips, budget: budget, spacing: spacing, abbrevNames: grokBotOn, compactTime: true, maxExtra: 0) {
             chosen = fitted
         } else {
             var out: [String: CGFloat] = [:]
@@ -299,6 +300,7 @@ enum ChipLayout {
     private static func pack(
         _ chips: [Chip],
         budget: CGFloat,
+        spacing: CGFloat,
         abbrevNames: Bool,
         compactTime: Bool,
         roomyNames: Bool = false,
@@ -308,8 +310,10 @@ enum ChipLayout {
             contentWidth(for: $0, abbrevNames: abbrevNames, compactTime: compactTime, roomyNames: roomyNames)
         }
         let total = tights.reduce(0, +)
-        guard total <= budget else { return nil }
-        let extra = min(maxExtra, (budget - total) / CGFloat(chips.count))
+        let gaps = CGFloat(max(0, chips.count - 1)) * spacing
+        let inner = budget - gaps
+        guard total <= inner else { return nil }
+        let extra = min(maxExtra, (inner - total) / CGFloat(chips.count))
         var out: [String: CGFloat] = [:]
         for (chip, tight) in zip(chips, tights) {
             out[chip.id] = (tight + extra).rounded()
