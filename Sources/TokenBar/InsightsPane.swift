@@ -9,6 +9,7 @@ final class InsightsPane: NSViewController {
     private let liveLabel = NSTextField(labelWithString: "")
     private let graph = UsageGraphView()
     private let legend = InsightsLegend()
+    private let shareButton = CapsuleButton(title: "Share")
     private var chips: [Chip] = []
     private var selectedID: String?
     private var quietOpen = false
@@ -25,7 +26,11 @@ final class InsightsPane: NSViewController {
         liveLabel.textColor = .secondaryLabelColor
         liveLabel.alignment = .right
 
-        let head = NSStackView(views: [titleLabel, NSView(), liveLabel])
+        shareButton.target = self
+        shareButton.action = #selector(shareClicked)
+        shareButton.setContentHuggingPriority(.required, for: .horizontal)
+
+        let head = NSStackView(views: [titleLabel, NSView(), liveLabel, shareButton])
         head.orientation = .horizontal
         head.alignment = .centerY
         head.spacing = 8
@@ -120,6 +125,7 @@ final class InsightsPane: NSViewController {
             liveLabel.stringValue = ""
             legend.items = []
             graph.plot = UsagePlot(runs: [], xMarks: [])
+            shareButton.isHidden = true
             return
         }
 
@@ -134,6 +140,17 @@ final class InsightsPane: NSViewController {
             graph.plot = UsagePlot.billingWindow(points, chip: chip)
         }
         legend.items = graph.plot.legend
+        shareButton.isHidden = false
+    }
+
+    @objc private func shareClicked() {
+        guard let image = InsightsShare.image(
+            title: titleLabel.stringValue,
+            live: liveLabel.stringValue,
+            verdict: verdict.stringValue,
+            plot: graph.plot
+        ) else { return }
+        InsightsShare.present(image, from: shareButton)
     }
 
     private func liveText(_ chip: Chip) -> String {
@@ -284,7 +301,7 @@ private final class InsightsRail: NSView {
     }
 }
 
-private final class InsightsLegend: NSView {
+final class InsightsLegend: NSView {
     var items: [UsagePlot.LegendItem] = [] {
         didSet { rebuild() }
     }
