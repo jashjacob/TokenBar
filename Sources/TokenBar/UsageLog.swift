@@ -1,6 +1,6 @@
 import Foundation
 
-/// Seven days of percent readings, so each chip can be drawn later.
+/// Percent readings for Insights, plus a year kept for a later view.
 /// A point is kept when the percent moves, the window really resets, or 20 minutes pass.
 enum UsageLog {
     struct Sample: Codable, Equatable {
@@ -14,12 +14,16 @@ enum UsageLog {
         var points: [Sample]
     }
 
+    /// What Insights draws. Older points stay in the file.
     static let horizon: TimeInterval = 7 * 24 * 3600
+    /// A year on disk. Insights does not draw this far yet.
+    static let archive: TimeInterval = 365 * 24 * 3600
     private static let heartbeat: TimeInterval = 20 * 60
     private static let move: Double = 1
     /// A rolling 5h stamp can creep for minutes. A real reset lands hours later.
     private static let resetGap: TimeInterval = 3 * 3600
-    private static let cap = 2_500
+    /// A busy chip is about 100 points a day. A year of that fits, with room for a heavier week.
+    private static let cap = 60_000
 
     private static var loaded = false
     private static var chips: [String: Series] = [:]
@@ -83,7 +87,7 @@ enum UsageLog {
     }
 
     static func prune(_ samples: [Sample], now: TimeInterval) -> [Sample] {
-        var kept = samples.filter { now - $0.t <= horizon }
+        var kept = samples.filter { now - $0.t <= archive }
         if kept.count > cap {
             kept.removeFirst(kept.count - cap)
         }
@@ -175,6 +179,6 @@ enum UsageLog {
     private static var fileURL: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first!
             .appendingPathComponent("TokenBar", isDirectory: true)
-            .appendingPathComponent("usage-7d.json")
+            .appendingPathComponent("usage-7d.json") // name kept so the existing file is the archive
     }
 }

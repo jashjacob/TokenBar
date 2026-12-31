@@ -120,7 +120,7 @@ final class InsightsPane: NSViewController {
         )
 
         guard let selectedID, let item = listed.first(where: { $0.id == selectedID }) else {
-            verdict.stringValue = "The log starts with the next poll and keeps 7 days."
+            verdict.stringValue = "The log starts with the next poll. This page draws the last 7 days."
             titleLabel.stringValue = ""
             liveLabel.stringValue = ""
             legend.items = []
@@ -135,7 +135,9 @@ final class InsightsPane: NSViewController {
         titleLabel.stringValue = item.label
         liveLabel.stringValue = liveText(chip)
         if ChipLayout.isSession(chip) {
-            graph.plot = UsagePlot.sessionWindows(points)
+            let nowT = Date().timeIntervalSince1970
+            let week = points.filter { nowT - $0.t <= UsageLog.horizon }
+            graph.plot = UsagePlot.sessionWindows(week)
         } else {
             graph.plot = UsagePlot.billingWindow(points, chip: chip)
         }
@@ -186,7 +188,9 @@ final class InsightsPane: NSViewController {
 
     private func isQuiet(_ item: (id: String, label: String), stored: [String: UsageLog.Series]) -> Bool {
         let chip = chips.first { $0.id == item.id }
-        let peak = stored[item.id]?.points.map(\.p).max() ?? chip?.percent ?? 0
+        let nowT = Date().timeIntervalSince1970
+        let recent = stored[item.id]?.points.filter { nowT - $0.t <= UsageLog.horizon } ?? []
+        let peak = recent.map(\.p).max() ?? chip?.percent ?? 0
         let now = chip?.percent ?? stored[item.id]?.points.last?.p ?? 0
         return Chip.shownPercent(now) == 0 && peak < 2
     }
