@@ -191,7 +191,36 @@ enum LimitsClient {
     }
 
     static func fetchToday() async throws -> TodayUsage {
-        try parseToday(try await get(summaryURL()))
+        async let accountTask = todayAttempt(account: true)
+        async let localTask = todayAttempt(account: false)
+        let account = await accountTask
+        let local = await localTask
+        switch (account.usage, local.usage) {
+        case let (accountUsage?, localUsage?):
+            // account=1 hides the tail that has not been uploaded yet. The local total is ahead on that day.
+            return localUsage.tokens > accountUsage.tokens ? localUsage : accountUsage
+        case let (accountUsage?, nil):
+            return accountUsage
+        case let (nil, localUsage?):
+            return localUsage
+        default:
+            throw account.error ?? local.error ?? LimitsError.offline
+        }
+    }
+
+    private struct TodayAttempt {
+        var usage: TodayUsage?
+        var error: Error?
+    }
+
+    /// One summary request. A failure here is not fatal while the other view answered.
+    private static func todayAttempt(account: Bool) async -> TodayAttempt {
+        do {
+            let usage = try parseToday(try await get(summaryURL(account: account)))
+            return TodayAttempt(usage: usage)
+        } catch {
+            return TodayAttempt(error: error)
+        }
     }
 
     private static func get(_ url: URL) async throws -> Data {
@@ -205,8 +234,9 @@ enum LimitsClient {
         return data
     }
 
-    /// Same query TokenTrackerBar uses: local calendar day + timezone + account view.
-    static func summaryURL() -> URL {
+    /// Local calendar day. `account=1` is the cloud view. Without it, the same URL is this Mac.
+    /// The local number is the summary of ~/.tokentracker/tracker/queue.jsonl: hourly rows, last line wins per source + model + hour_start.
+    static func summaryURL(account: Bool = true) -> URL {
         var components = URLComponents()
         components.scheme = "http"
         components.host = "127.0.0.1"
@@ -214,13 +244,16 @@ enum LimitsClient {
         components.path = "/functions/tokentracker-usage-summary"
         let day = todayStamp()
         let offsetMinutes = Int((TimeZone.current.secondsFromGMT() / 60))
-        components.queryItems = [
+        var items = [
             URLQueryItem(name: "from", value: day),
             URLQueryItem(name: "to", value: day),
             URLQueryItem(name: "tz", value: TimeZone.current.identifier),
             URLQueryItem(name: "tz_offset_minutes", value: String(offsetMinutes)),
-            URLQueryItem(name: "account", value: "1"),
         ]
+        if account {
+            items.append(URLQueryItem(name: "account", value: "1"))
+        }
+        components.queryItems = items
         return components.url!
     }
 
