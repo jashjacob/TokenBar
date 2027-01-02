@@ -2,7 +2,7 @@ import Foundation
 
 enum AppInfo {
     static let name = "TokenBar"
-    static let version = "1.4.5"
+    static let version = "1.4.6"
     static let build = "1"
     static let author = "Jash Jacob"
 
